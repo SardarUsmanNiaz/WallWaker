@@ -299,6 +299,9 @@ struct Worker {
     remote: Remote,
     shared: Arc<Shared>,
     slots: BTreeMap<SurfaceId, Slot>,
+    /// The last ticket handed out. Never reused, so a load that finishes late can't pass for a
+    /// newer one, even after its slot was set up again.
+    tickets: u32,
     timer: HANDLE,
     audio: Option<Listener>,
     ground: Option<ID3D11ShaderResourceView>,
@@ -311,7 +314,7 @@ impl Worker {
             CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)
                 .or_else(|_| CreateWaitableTimerExW(None, None, 0, TIMER_ALL_ACCESS.0))?
         };
-        Ok(Self { gpu: Gpu::new()?, remote, shared, slots: BTreeMap::new(), timer, audio: None, ground: None, trimmed: false })
+        Ok(Self { gpu: Gpu::new()?, remote, shared, slots: BTreeMap::new(), tickets: 0, timer, audio: None, ground: None, trimmed: false })
     }
 
     fn run(&mut self, inbox: Receiver<Command>) {
@@ -511,7 +514,8 @@ impl Worker {
     /// Starts getting a slot's content ready, off this thread so nothing else stutters.
     fn load(&mut self, id: SurfaceId) {
         let Some(slot) = self.slots.get_mut(&id) else { return };
-        slot.ticket = slot.ticket.wrapping_add(1);
+        self.tickets = self.tickets.wrapping_add(1);
+        slot.ticket = self.tickets;
         slot.loading = false;
         self.shared.errors.lock().unwrap().remove(&id);
         let Some(content) = slot.content.clone() else { return };

@@ -53,6 +53,28 @@ fn a_capture_always_shows_the_newest_wallpaper() {
 }
 
 #[test]
+fn a_slow_picture_cannot_replace_a_newer_one() {
+    let dir = folder("slow");
+    let file = |name: &str, size: (u32, u32), color| {
+        RgbaImage::from_pixel(size.0, size.1, Rgba(color)).save(dir.join(name)).unwrap();
+        picture(dir.join(name))
+    };
+    let (slow, quick) = (file("slow.png", (5000, 4000), [200, 30, 30, 255]), file("quick.png", (64, 36), [40, 60, 210, 255]));
+    let renderer = Renderer::start().unwrap();
+    renderer.add(1, Target::Offscreen, (320, 180));
+    renderer.show(1, slow);
+    renderer.add(1, Target::Offscreen, (640, 360)); // Same surface, set up again at another size.
+    renderer.show(1, quick);
+    for wait in [0, 1500] {
+        std::thread::sleep(Duration::from_millis(wait));
+        let shot = renderer.capture(1, Some(0.0), None).unwrap();
+        assert!(close(centre(&shot), [40, 60, 210]), "after {wait} ms: {:?}", centre(&shot));
+    }
+    drop(renderer);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_gif_becomes_a_video_that_plays() {
     let dir = folder("gif");
     let (gif, video) = (dir.join("a.gif"), dir.join("a.mp4"));
