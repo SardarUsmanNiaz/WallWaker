@@ -74,10 +74,16 @@ fn create_device(adapter: Option<&IDXGIAdapter1>, kind: D3D_DRIVER_TYPE) -> Resu
 
 impl Gpu {
     pub fn new() -> Result<Self> {
-        let (device, ctx) = low_power_adapter()
-            .and_then(|a| create_device(Some(&a), D3D_DRIVER_TYPE_UNKNOWN).ok())
-            .map_or_else(|| create_device(None, D3D_DRIVER_TYPE_HARDWARE), Ok)
-            .or_else(|_| create_device(None, D3D_DRIVER_TYPE_WARP))?;
+        let software = || create_device(None, D3D_DRIVER_TYPE_WARP);
+        // The variable lets a PC with a graphics card test what virtual machines get.
+        let (device, ctx) = if std::env::var_os("LW_SOFTWARE_GPU").is_some() {
+            software()?
+        } else {
+            low_power_adapter()
+                .and_then(|a| create_device(Some(&a), D3D_DRIVER_TYPE_UNKNOWN).ok())
+                .map_or_else(|| create_device(None, D3D_DRIVER_TYPE_HARDWARE), Ok)
+                .or_else(|_| software())?
+        };
         unsafe {
             // Media Foundation decodes on its own threads using this device.
             let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);

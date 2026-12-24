@@ -10,9 +10,14 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-fn centre((w, h, rgb): &(u32, u32, Vec<u8>)) -> [u8; 3] {
-    let i = ((h / 2 * w + w / 2) * 3) as usize;
+/// The colour in the middle column, `y` of the way down.
+fn at((w, h, rgb): &(u32, u32, Vec<u8>), y: f32) -> [u8; 3] {
+    let i = (((*h as f32 * y) as u32 * w + w / 2) * 3) as usize;
     [rgb[i], rgb[i + 1], rgb[i + 2]]
+}
+
+fn centre(shot: &(u32, u32, Vec<u8>)) -> [u8; 3] {
+    at(shot, 0.5)
 }
 
 fn close(a: [u8; 3], b: [u8; 3]) -> bool {
@@ -47,18 +52,20 @@ fn a_capture_always_shows_the_newest_wallpaper() {
 fn a_gif_becomes_a_video_that_plays() {
     let dir = folder("gif");
     let (gif, video) = (dir.join("a.gif"), dir.join("a.mp4"));
-    let frame = |c| Frame::from_parts(RgbaImage::from_pixel(101, 75, Rgba(c)), 0, 0, Delay::from_saturating_duration(Duration::from_millis(80)));
-    GifEncoder::new(fs::File::create(&gif).unwrap()).encode_frames((0..12).map(|_| frame([220, 40, 40, 255]))).unwrap();
+    // Red above blue, so a picture that is upside down or cut wrongly is noticed.
+    let paint = |_, y| Rgba(if y < 37 { [220, 40, 40, 255] } else { [40, 40, 220, 255] });
+    let frame = || Frame::from_parts(RgbaImage::from_fn(101, 75, paint), 0, 0, Delay::from_saturating_duration(Duration::from_millis(80)));
+    GifEncoder::new(fs::File::create(&gif).unwrap()).encode_frames((0..12).map(|_| frame())).unwrap();
     assert!(lw_render::gif::convert(&gif, &video).unwrap());
 
     let renderer = Renderer::start().unwrap();
     renderer.add(1, Target::Offscreen, (320, 180));
     renderer.show(1, Some(Content::Video { path: video, effects: Effects::default() }));
     let shot = renderer.capture(1, None, None).unwrap();
-    assert!(close(centre(&shot), [220, 40, 40]), "{:?}", centre(&shot));
+    assert!(close(at(&shot, 0.2), [220, 40, 40]) && close(at(&shot, 0.8), [40, 40, 220]), "{:?} {:?}", at(&shot, 0.2), at(&shot, 0.8));
 
     // One frame is a picture, not an animation.
-    GifEncoder::new(fs::File::create(&gif).unwrap()).encode_frames([frame([0, 0, 0, 255])]).unwrap();
+    GifEncoder::new(fs::File::create(&gif).unwrap()).encode_frames([frame()]).unwrap();
     assert!(!lw_render::gif::convert(&gif, &dir.join("b.mp4")).unwrap() && !dir.join("b.mp4").exists());
     drop(renderer);
     fs::remove_dir_all(dir).unwrap();

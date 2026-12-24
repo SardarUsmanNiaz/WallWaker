@@ -602,7 +602,7 @@ impl Worker {
                 if let Some((canvas, since)) = &slot.fade {
                     let t = now.duration_since(*since).as_secs_f32() / FADE.as_secs_f32();
                     let eased = 1.0 - t * t * (3.0 - 2.0 * t);
-                    let constants = Constants { fade: eased, ..Default::default() };
+                    let constants = Constants { fade: eased, uv_scale: [1.0; 2], ..Default::default() };
                     self.gpu.draw(&target, slot.surface.size, &self.gpu.blend_ps, &constants, &[Some(canvas.view.clone())], true);
                 }
             }

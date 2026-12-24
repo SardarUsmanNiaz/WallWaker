@@ -1,5 +1,9 @@
 //! Hardware video decoding with Media Foundation, looping without a gap.
-use crate::{constants::cover, gpu::Gpu};
+//! Without video hardware (virtual machines, basic drivers) the processor does the work.
+use crate::{
+    constants::{Constants, cover},
+    gpu::Gpu,
+};
 use std::{
     mem::ManuallyDrop,
     path::Path,
@@ -51,6 +55,10 @@ pub struct Video {
     /// When timeline zero happened on the clock.
     origin: Option<Instant>,
     processor: Option<Processor>,
+    /// No video hardware: frames arrive as plain BGRX in ordinary memory.
+    software: bool,
+    /// Bytes per row of a software frame; negative when the bottom row comes first.
+    stride: i32,
 }
 
 // Every object here is free-threaded, and a `Video` is only used by one thread at a time.
@@ -75,25 +83,31 @@ impl Video {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             startup()?;
-            let (mut token, mut manager) = (0, None);
-            MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
-            let manager = manager.unwrap();
-            manager.ResetDevice(device, token)?;
+            let software = device.cast::<ID3D11VideoDevice>().is_err();
             let mut attributes = None;
             MFCreateAttributes(&mut attributes, 3)?;
             let attributes = attributes.unwrap();
-            attributes.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &manager)?;
-            attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+            if software {
+                attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
+            } else {
+                let (mut token, mut manager) = (0, None);
+                MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
+                let manager = manager.unwrap();
+                manager.ResetDevice(device, token)?;
+                attributes.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &manager)?;
+                attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+            }
             attributes.SetUINT32(&MF_LOW_LATENCY, 1)?; // Fewer frames held in memory.
             let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), &attributes)?;
             reader.SetStreamSelection(ALL, false)?;
             reader.SetStreamSelection(VIDEO, true)?;
 
             let mut chosen = Err(Error::from(MF_E_INVALIDMEDIATYPE));
-            for format in [MFVideoFormat_NV12, MFVideoFormat_P010] {
+            let formats: &[GUID] = if software { &[MFVideoFormat_RGB32] } else { &[MFVideoFormat_NV12, MFVideoFormat_P010] };
+            for format in formats {
                 let wanted = MFCreateMediaType()?;
                 wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-                wanted.SetGUID(&MF_MT_SUBTYPE, &format)?;
+                wanted.SetGUID(&MF_MT_SUBTYPE, format)?;
                 chosen = reader.SetCurrentMediaType(VIDEO, None, &wanted);
                 if chosen.is_ok() {
                     break;
@@ -112,6 +126,8 @@ impl Video {
                 last_end: 0,
                 origin: None,
                 processor: None,
+                software,
+                stride: 0,
                 reader,
             };
             video.read_format()?;
@@ -138,6 +154,7 @@ impl Video {
                 let (x, y) = (area.OffsetX.value as i32, area.OffsetY.value as i32);
                 self.shown = RECT { left: x, top: y, right: x + area.Area.cx, bottom: y + area.Area.cy };
             }
+            self.stride = format.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(self.coded.0 as i32 * 4, |s| s as i32);
             let (num, den) = format.GetUINT64(&MF_MT_FRAME_RATE).map_or((30, 1), pair);
             let fps = (num as f64 / den.max(1) as f64).clamp(1.0, 240.0);
             self.frame_time = Duration::from_secs_f64(1.0 / fps);
@@ -174,6 +191,9 @@ impl Video {
     }
 
     fn frame_texture(&self, sample: &IMFSample) -> Result<(ID3D11Texture2D, u32)> {
+        if self.software {
+            return self.software_texture(sample).map(|t| (t, 0));
+        }
         unsafe {
             let buffer = sample.GetBufferByIndex(0)?;
             if let Ok(gpu) = buffer.cast::<IMFDXGIBuffer>() {
@@ -211,6 +231,44 @@ impl Video {
         }
     }
 
+    /// Uploads just the part of a software frame that is picture, top row first.
+    fn software_texture(&self, sample: &IMFSample) -> Result<ID3D11Texture2D> {
+        let ((w, h), pitch) = (self.size(), self.stride.unsigned_abs() as usize);
+        let row = w as usize * 4;
+        let mut pixels = Vec::with_capacity(row * h as usize);
+        unsafe {
+            let buffer = sample.ConvertToContiguousBuffer()?;
+            let (mut data, mut length) = (std::ptr::null_mut(), 0);
+            buffer.Lock(&mut data, None, Some(&mut length))?;
+            let bytes = std::slice::from_raw_parts(data, length as usize);
+            for y in 0..h as usize {
+                let y = y + self.shown.top as usize;
+                let y = if self.stride < 0 { (self.coded.1 as usize).saturating_sub(y + 1) } else { y };
+                let start = y * pitch + self.shown.left as usize * 4;
+                pixels.extend_from_slice(bytes.get(start..start + row).unwrap_or(&[]));
+            }
+            let _ = buffer.Unlock();
+            if pixels.len() != row * h as usize {
+                return Err(Error::from(MF_E_BUFFERTOOSMALL));
+            }
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: w,
+                Height: h,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8X8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_IMMUTABLE,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                ..Default::default()
+            };
+            let init = D3D11_SUBRESOURCE_DATA { pSysMem: pixels.as_ptr().cast(), SysMemPitch: row as u32, SysMemSlicePitch: 0 };
+            let mut texture = None;
+            self.device.CreateTexture2D(&desc, Some(&init), Some(&mut texture))?;
+            Ok(texture.unwrap())
+        }
+    }
+
     /// Moves to the frame that belongs at `now` and says when the one after is due.
     pub fn advance(&mut self, now: Instant) -> Result<Instant> {
         let first = self.next.as_ref().map_or(0, |f| f.at);
@@ -240,13 +298,21 @@ impl Video {
         self.origin = None;
     }
 
-    /// Scales, crops and converts the current frame into a BGRA texture using fixed-function video hardware.
+    /// Scales, crops and converts the current frame into a BGRA texture, using fixed-function
+    /// video hardware where there is any.
     pub fn blit(&mut self, gpu: &Gpu, out: &ID3D11Texture2D, out_size: (u32, u32)) -> Result<()> {
         if self.current.is_none() {
             self.current = self.next.take();
             self.next = self.decode()?;
         }
         let Some(frame) = &self.current else { return Ok(()) };
+        if self.software {
+            let mut target = None;
+            unsafe { gpu.device.CreateRenderTargetView(out, None, Some(&mut target))? };
+            let c = Constants { fade: 1.0, uv_scale: cover(self.size(), out_size), ..Default::default() };
+            gpu.draw(target.as_ref().unwrap(), out_size, &gpu.blend_ps, &c, &[Some(gpu.view(&frame.texture)?)], false);
+            return Ok(());
+        }
         if self.processor.as_ref().is_none_or(|p| p.out_size != out_size) {
             self.processor = Some(Processor::new(gpu, self, out_size)?);
         }
