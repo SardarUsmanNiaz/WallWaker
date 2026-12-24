@@ -58,6 +58,11 @@ What this does not show:
 | 1080p H.264 video, 30 fps | 0.17% | 13.2% | 60 MB | 200 MB | 102 MB |
 | Asleep | 0% | 0% | 3 MB | 124 MB | 41 MB |
 
+These vary with what the graphics card is doing. An hour later the same three pictures took 4.1
+to 5.9% of it, with the card at 375 to 470 MHz, and 46 to 48 MB of working set. Its power draw
+was 15 to 18 W. Compare two versions only by running them in turn, as we did for this one: the
+version before it took 4.3 to 7.0% in the same minute.
+
 ## Definitions
 
 - **Processor:** share of the whole chip, as in Task Manager.

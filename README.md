@@ -46,10 +46,10 @@ Measured on a Ryzen 5 5600X with an RTX A2000 at 2560x1440, release build, 24 De
 
 | Wallpaper | Processor | Graphics card | Memory (working set) |
 |---|---|---|---|
-| Living pictures | 0.1% | 2.1 to 2.6% | 23 to 24 MB |
+| Living pictures | 0.1 to 0.2% | 2 to 6% | 23 to 48 MB |
 | Scenes | 0.1% | 2.0 to 3.3% | 24 MB |
 | 1080p H.264 video, 30 fps | 0.2% | 13% (video decoder) | 60 MB |
-| Asleep | 0% | 0% | 3 MB |
+| Asleep | 0 to 0.1% | 0% | 1 to 3 MB |
 
 These are short runs of about seven seconds each on one PC. Processor use is a share of the
 whole chip, as in Task Manager. The graphics figure moves around because the card lowers its
