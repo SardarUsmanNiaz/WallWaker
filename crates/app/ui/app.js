@@ -484,7 +484,8 @@ async function readEngine() {
       : reasons.length && reasons.every(Boolean)
         ? ASLEEP[reasons[0]]
         : "Running";
-    const using = cost ? `, using ${cost.cpu_percent.toFixed(1)}% of your processor and ${Math.round(cost.memory_mb)} MB of memory` : "";
+    const cpu = cost?.cpu_percent == null ? "" : `${cost.cpu_percent.toFixed(1)}% of your processor and `;
+    const using = cost ? `, using ${cpu}${Math.round(cost.memory_mb)} MB of memory` : "";
     $("vitals").textContent = status.errors[0] ?? doing + using;
     $("pause").textContent = status.paused ? "Resume" : "Pause";
   }
