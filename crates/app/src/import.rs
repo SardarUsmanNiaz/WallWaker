@@ -57,9 +57,22 @@ fn wallpaper_engine_video(folder: &Path) -> Result<(PathBuf, String), String> {
     Ok((file, field("title")))
 }
 
+/// Wallpaper sites that put their own name in every file they hand out.
+const SITES: &[&str] = &["moewalls", "motionbgs", "desktophut", "wallpaperflare", "wallhaven", "mylivewallpapers", "wallpaperaccess"];
+
 fn title_from(path: &Path) -> String {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().replace(['_', '-'], " ");
-    let words = stem.split_whitespace().collect::<Vec<_>>().join(" ");
+    let site = |word: &str| SITES.contains(&word.to_lowercase().trim_start_matches("www.").trim_end_matches(".com"));
+    let mut words: Vec<&str> = Vec::new();
+    let mut after_site = false;
+    for word in stem.split_whitespace() {
+        // Some write it as "site-com".
+        if !(site(word) || after_site && word.eq_ignore_ascii_case("com")) {
+            words.push(word);
+        }
+        after_site = site(word);
+    }
+    let words = words.join(" ");
     let mut letters = words.chars();
     letters.next().map_or("Untitled".into(), |c| c.to_uppercase().chain(letters).take(80).collect())
 }
@@ -216,6 +229,9 @@ mod tests {
     fn titles_are_readable() {
         assert_eq!(title_from(Path::new("C:/x/misty_forest-01.jpg")), "Misty forest 01");
         assert_eq!(title_from(Path::new("___.png")), "Untitled");
+        assert_eq!(title_from(Path::new("neon-shadow-moewalls-com.mp4")), "Neon shadow");
+        assert_eq!(title_from(Path::new("wallpaperflare.com_wallpaper.jpg")), "Wallpaper");
+        assert_eq!(title_from(Path::new("dot com years.jpg")), "Dot com years");
     }
 
     #[test]
