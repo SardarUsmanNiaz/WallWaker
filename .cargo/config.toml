@@ -1,0 +1,4 @@
+# LLD ships with Rust and links much faster than link.exe.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = ["-Ctarget-feature=+crt-static"]
