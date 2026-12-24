@@ -154,7 +154,7 @@ pub fn add_starters(library: &Library) -> Result<(), String> {
         return Ok(());
     }
     let say = |e: std::io::Error| format!("Could not create the library: {e}");
-    let added = now();
+    let added = now() - 10; // Anything added by hand comes first.
     let blank = |id: &str, title: &str, kind, source: &str, effects| Wallpaper {
         id: id.into(), title: title.into(), kind, source: source.into(), depth: None, thumbnail: None, effects,
         favorite: false, collections: Vec::new(), added,
@@ -169,7 +169,7 @@ pub fn add_starters(library: &Library) -> Result<(), String> {
     {
         let effects = moods().into_iter().find(|m| m.id == mood).map(|m| m.effects).unwrap_or_default();
         let mut w = blank(id, title, Kind::Picture, "image.jpg", effects);
-        w.added = added + 10 - i as u64;
+        w.added = added - i as u64;
         w.depth = Some("depth.png".into());
         let dir = library.dir(id).map_err(say)?;
         write_atomic(&dir.join("image.jpg"), picture).map_err(say)?;

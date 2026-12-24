@@ -180,6 +180,7 @@ function showDials(w) {
 const sameLook = (a, b) =>
   Object.keys(a).every((k) => (k === "tint" ? a.tint.every((v, i) => Math.abs(v - b.tint[i]) < 0.01) : Math.abs(a[k] - b[k]) < 0.005));
 const off = () => ({ ...state.moods[0].effects, parallax: 0, drift: 0 });
+const moodEffects = (id) => (id === "off" ? off() : state.moods.find((m) => m.id === id).effects);
 
 function showLooks(w) {
   $("moods").hidden = w.kind === "scene";
@@ -202,8 +203,7 @@ function showLooks(w) {
 function markMood(w) {
   const habits = { speed: w.effects.speed, music: w.effects.music };
   for (const button of $("moods").children) {
-    const effects = button.dataset.mood === "off" ? off() : state.moods.find((m) => m.id === button.dataset.mood).effects;
-    button.setAttribute("aria-checked", sameLook({ ...effects, ...habits }, w.effects));
+    button.setAttribute("aria-checked", sameLook({ ...moodEffects(button.dataset.mood), ...habits }, w.effects));
   }
 }
 
@@ -212,7 +212,7 @@ async function drawMoods(w) {
   if (w.kind === "scene") return;
   for (const button of [...$("moods").children]) {
     try {
-      const bytes = await invoke("mood_preview", { id: w.id, mood: button.dataset.mood });
+      const bytes = await invoke("mood_preview", { id: w.id, effects: moodEffects(button.dataset.mood) });
       if (state.current !== w.id || !button.isConnected) return;
       const image = el("img", { src: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })), alt: "" });
       image.onload = () => URL.revokeObjectURL(image.src);

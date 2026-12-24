@@ -99,19 +99,19 @@ fn import_files(handle: AppHandle, app: State<App>, paths: Vec<String>) {
 /// Changes only what a person can edit; the rest of the manifest stays as it is on disk.
 #[tauri::command(async)]
 fn edit(app: State<App>, id: String, title: Option<String>, favorite: Option<bool>, collections: Option<Vec<String>>) -> Answer<Wallpaper> {
-    let mut w = app.library.get(&id).map_err(say)?;
-    if let Some(title) = title.map(|t| t.trim().chars().take(120).collect::<String>()).filter(|t| !t.is_empty()) {
-        w.title = title;
-    }
-    w.favorite = favorite.unwrap_or(w.favorite);
-    if let Some(names) = collections {
+    let title = title.map(|t| t.trim().chars().take(120).collect::<String>()).filter(|t| !t.is_empty());
+    let collections = collections.map(|names| {
         let mut names: Vec<String> = names.iter().map(|n| n.trim().chars().take(40).collect()).filter(|n: &String| !n.is_empty()).collect();
         names.sort();
         names.dedup();
-        w.collections = names;
-    }
-    app.library.put(&w).map_err(say)?;
-    Ok(w)
+        names
+    });
+    let change = |w: &mut Wallpaper| {
+        w.title = title.unwrap_or(std::mem::take(&mut w.title));
+        w.favorite = favorite.unwrap_or(w.favorite);
+        w.collections = collections.unwrap_or(std::mem::take(&mut w.collections));
+    };
+    app.library.update(&id, change).map_err(say)
 }
 
 /// Shows new effects at once on the stage, and on the desktop if it is in use there.
@@ -128,16 +128,14 @@ fn save_effects(app: State<App>, id: String, effects: Effects) -> Answer<Wallpap
     let mut w = app.library.get(&id).map_err(say)?;
     w.effects = effects.sanitized();
     import::thumbnail(&app.library, &app.stage, &mut w)?;
-    app.library.put(&w).map_err(say)?;
-    Ok(w)
+    app.library.update(&id, |now| (now.effects, now.thumbnail) = (w.effects, w.thumbnail)).map_err(say)
 }
 
-/// The wallpaper as it would look in a mood, as a JPEG.
+/// The wallpaper as it would look with other effects, as a small JPEG.
 #[tauri::command(async)]
-fn mood_preview(app: State<App>, id: String, mood: String) -> Answer<Response> {
+fn mood_preview(app: State<App>, id: String, effects: Effects) -> Answer<Response> {
     let w = app.library.get(&id).map_err(say)?;
-    let mood = moods().into_iter().find(|m| m.id == mood).ok_or("no such mood")?;
-    let shot = app.stage.capture(&app.library, &w, Some(mood.effects), (320, 180))?;
+    let shot = app.stage.capture(&app.library, &w, Some(effects.sanitized()), (320, 180))?;
     import::jpeg(&shot, 82).map(Response::new)
 }
 
@@ -216,13 +214,17 @@ fn main() {
     // Safety: nothing else is running yet.
     unsafe { std::env::set_var("RAYON_NUM_THREADS", threads.to_string()) };
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let mut builder = tauri::Builder::default();
+    // A test copy with its own engine must not hand over to the window someone is using.
+    if std::env::var_os("LW_PIPE_SUFFIX").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             start, wallpapers, import_files, edit, tweak, save_effects, mood_preview, remove, apply, live, set_settings,

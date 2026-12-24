@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Component, Path, PathBuf},
+    sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -88,6 +89,17 @@ impl Library {
         write_atomic(&self.dir(&w.id)?.join(MANIFEST), &serde_json::to_vec_pretty(w)?)
     }
 
+    /// Changes one wallpaper's manifest. Edits, saved effects and finished depth maps can
+    /// arrive together from different threads, so each reads and writes under one lock.
+    pub fn update(&self, id: &str, change: impl FnOnce(&mut Wallpaper)) -> io::Result<Wallpaper> {
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut w = self.get(id)?;
+        change(&mut w);
+        self.put(&w)?;
+        Ok(w)
+    }
+
     /// Newest first. Unreadable entries are skipped so one bad folder can't hide the rest.
     pub fn list(&self) -> Vec<Wallpaper> {
         let Ok(entries) = fs::read_dir(&self.root) else { return Vec::new() };
@@ -164,6 +176,20 @@ mod tests {
         lib.remove(&a).unwrap();
         assert!(lib.remove("junk").is_err());
         assert_eq!(lib.list().len(), 1);
+        fs::remove_dir_all(&lib.root).unwrap();
+    }
+
+    #[test]
+    fn simultaneous_changes_all_survive() {
+        let lib = temp("race");
+        lib.put(&sample("a".into(), 1)).unwrap();
+        std::thread::scope(|s| {
+            for i in 0..16 {
+                let lib = &lib;
+                s.spawn(move || lib.update("a", |w| w.collections.push(i.to_string())).unwrap());
+            }
+        });
+        assert_eq!(lib.get("a").unwrap().collections.len(), 16);
         fs::remove_dir_all(&lib.root).unwrap();
     }
 

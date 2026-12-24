@@ -143,10 +143,7 @@ fn work(jobs: &Mutex<Jobs>, report: &dyn Fn(Event)) {
             let picture = lw_render::picture::open_image(&source).map_err(|e| e.to_string())?.into_rgb8();
             let depth = estimator.as_ref().unwrap().estimate(&picture).map_err(|e| e.to_string())?;
             depth.save(library.file(&id, "depth.png").ok_or("bad file name")?).map_err(|e| e.to_string())?;
-            // Read it again: the person may have edited it while we were busy.
-            let mut w = library.get(&id).map_err(|e| e.to_string())?;
-            w.depth = Some("depth.png".into());
-            library.put(&w).map_err(|e| e.to_string())
+            library.update(&id, |w| w.depth = Some("depth.png".into())).map(drop).map_err(|e| e.to_string())
         })();
         let _ = send(&Request::Reload { wallpaper: id.clone() });
         report(match result {
