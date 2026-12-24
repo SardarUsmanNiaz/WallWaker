@@ -11,7 +11,7 @@
 
 Free and open source. No account, no ads, no tracking.
 
-**[Get it](#get-it)** &nbsp;&nbsp; [Moods](#moods) &nbsp;&nbsp; [What it costs to run](#it-stays-out-of-the-way) &nbsp;&nbsp; [How it works](#how-it-works)
+**[Get it](#get-it)** &nbsp;&nbsp; [Discover](#find-one-you-love) &nbsp;&nbsp; [Moods](#moods) &nbsp;&nbsp; [What it costs to run](#it-stays-out-of-the-way) &nbsp;&nbsp; [How it works](#how-it-works)
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/SardarUsmanNiaz/WallWaker/ci.yml?branch=main&style=flat-square&label=tests&labelColor=0E3F49)](https://github.com/SardarUsmanNiaz/WallWaker/actions)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10_and_11-FF7A45?style=flat-square&labelColor=0E3F49)
@@ -43,6 +43,19 @@ Free and open source. No account, no ads, no tracking.
 
 Then pick a mood. Rain falls behind the trees and in front of them, clouds drift across the sky
 but not the hills, and windows glow. There is no editor to learn.
+
+## Find one you love
+
+No picture in mind? Open **Discover** to see what is trending on
+[Wallhaven](https://wallhaven.cc) today, this week or this year. Browse anime, games, cars, space
+and more, or search for anything.
+
+Click one and it fills the window, already alive: snow falls on a winter street, city lights
+glow, and everything moves in depth. It joins your library only if you keep it. Each one links back
+to its Wallhaven page, because the pictures belong to the people who made them.
+
+Prefer a video loop? Discover also opens MoeWalls, MotionBGs and DesktopHut in your browser. Save one
+to your Downloads folder and Wallwaker offers to add it.
 
 ## Moods
 
@@ -158,8 +171,15 @@ target\quick\lw-app.exe
 
 ## Private by design
 
-Your pictures never leave your PC. The only thing Wallwaker downloads is the depth model (99 MB),
-and it asks first. Your library is a plain folder at `%LOCALAPPDATA%\lw-desktop`.
+Your pictures never leave your PC, and your library is a plain folder at
+`%LOCALAPPDATA%\lw-desktop`. Wallwaker only goes online when you ask it to:
+
+- **Discover** loads pictures from Wallhaven while you browse. Wallhaven sees your searches and
+  your internet address, just as if you had opened its website.
+- **The depth model** is one 99 MB download. Wallwaker asks first.
+
+If you open a live wallpaper site from Discover, Wallwaker checks your Downloads folder for new
+pictures and videos for the next half hour. It adds nothing until you say so.
 
 ## Script it
 

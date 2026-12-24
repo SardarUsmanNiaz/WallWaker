@@ -67,6 +67,13 @@ transparent and `lw-render` draws the selected wallpaper straight onto it, behin
 page, so the preview is the real thing at full size. The controls take their colours
 from the wallpaper and fade out when you stop to look.
 
+**Discover uses Wallhaven's public API, and nothing else.** It needs no key, its rules allow
+apps like this one, and it only ever asks for family-friendly pictures. MoeWalls, Pexels and
+Unsplash either block or forbid downloads from wallpaper apps, so live wallpaper sites open in the
+browser and `downloads.rs` notices what was saved. A picture being looked at is an ordinary
+wallpaper marked `trying`: every mood, slider and depth map works on it, but the library and the
+engine's playlist leave it out until it is kept.
+
 **Clips are rendered, not recorded.** Saving a video draws each frame at its exact time
 and hands it to the H.264 encoder in Windows. The last second is blended into the one
 before the start, so it loops.
