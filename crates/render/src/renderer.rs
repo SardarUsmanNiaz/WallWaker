@@ -86,6 +86,8 @@ enum Command {
     Run { id: SurfaceId, fps: Option<u32> },
     Loaded { id: SurfaceId, ticket: u32, result: std::result::Result<Loaded, String> },
     Capture { id: SurfaceId, time: Option<f64>, mouse: Option<[f32; 2]>, reply: Sender<Pixels> },
+    /// From now on, captures of a video show the frame this many seconds after its start.
+    Seek { id: SurfaceId, seconds: f64 },
     Quit,
 }
 
@@ -194,6 +196,12 @@ impl Renderer {
         answer.recv_timeout(Duration::from_secs(20)).map_err(|_| "the renderer did not answer".to_owned())?
     }
 
+    /// Makes captures of a video show the frame this many seconds in. Only goes forward, and
+    /// a video that ends starts over, so a clip can be longer than it.
+    pub fn seek(&self, id: SurfaceId, seconds: f64) {
+        self.remote.send(Command::Seek { id, seconds });
+    }
+
     /// Frames drawn so far.
     pub fn frames(&self, id: SurfaceId) -> u64 {
         self.shared.frames.lock().unwrap().get(&id).copied().unwrap_or(0)
@@ -249,6 +257,8 @@ struct Slot {
     mouse: [f32; 2],
     moved_at: Option<Instant>,
     fade: Option<(Canvas, Instant)>,
+    /// See [`Renderer::seek`].
+    playhead: Option<f64>,
 }
 
 impl Slot {
@@ -404,6 +414,7 @@ impl Worker {
                         mouse: [0.0; 2],
                         moved_at: None,
                         fade: None,
+                        playhead: None,
                     });
                     self.load(id);
                 }
@@ -486,6 +497,11 @@ impl Worker {
                     if !slot.loading {
                         self.load(id);
                     }
+                }
+            }
+            Command::Seek { id, seconds } => {
+                if let Some(slot) = self.slots.get_mut(&id) {
+                    slot.playhead = Some(seconds);
                 }
             }
             Command::Quit => {}
@@ -593,6 +609,9 @@ impl Worker {
     fn capture(&mut self, id: SurfaceId, time: Option<f64>, mouse: Option<[f32; 2]>) -> Result<(u32, u32, Vec<u8>)> {
         let levels = self.audio.as_ref().map_or([0.0; 3], Listener::levels);
         let slot = self.slots.get_mut(&id).ok_or_else(|| Error::from(DXGI_ERROR_NOT_FOUND))?;
+        if let (Some(seconds), Some(Live::Video { video, .. })) = (slot.playhead, &mut slot.live) {
+            video.seek(seconds)?;
+        }
         let live = (slot.time, slot.mouse);
         slot.time = time.unwrap_or(slot.time);
         slot.mouse = mouse.unwrap_or(slot.mouse);

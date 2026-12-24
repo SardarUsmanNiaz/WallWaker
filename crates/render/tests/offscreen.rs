@@ -119,6 +119,41 @@ fn a_clip_can_be_played_back() {
 }
 
 #[test]
+fn a_clip_of_a_video_moves_and_loops() {
+    let dir = folder("moving");
+    let (gif, video, clip) = (dir.join("a.gif"), dir.join("a.mp4"), dir.join("b.mp4"));
+    // Red for a second, then blue for a second.
+    let (red, blue) = ([220, 40, 40], [40, 40, 220]);
+    let frame = |i: usize| {
+        let c = if i < 10 { red } else { blue };
+        Frame::from_parts(RgbaImage::from_pixel(160, 128, Rgba([c[0], c[1], c[2], 255])), 0, 0, Delay::from_saturating_duration(Duration::from_millis(100)))
+    };
+    GifEncoder::new(fs::File::create(&gif).unwrap()).encode_frames((0..20).map(frame)).unwrap();
+    assert!(lw_render::gif::convert(&gif, &video).unwrap());
+    // Something the user already had under that name, which they agreed to replace.
+    fs::write(&clip, b"older clip").unwrap();
+    let content = || Content::Video { path: video.clone(), effects: Effects::default() };
+    assert!(lw_render::clip::record(content(), (320, 180), 3, &clip, |done| done < 0.3).is_err());
+    assert_eq!(fs::read(&clip).unwrap(), b"older clip", "a stopped clip must not cost the old one");
+    lw_render::clip::record(content(), (320, 180), 3, &clip, |_| true).unwrap();
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 3, "only the finished clip is left");
+
+    let renderer = Renderer::start().unwrap();
+    renderer.add(1, Target::Offscreen, (320, 180));
+    renderer.show(1, Some(Content::Video { path: clip, effects: Effects::default() }));
+    let mut colors = Vec::new();
+    for seconds in [0.25, 0.75, 1.25, 1.75, 2.95] {
+        renderer.seek(1, seconds);
+        let c = centre(&renderer.capture(1, None, None).unwrap());
+        colors.push(if close(c, red) { 'r' } else if close(c, blue) { 'b' } else { '?' });
+    }
+    // It starts a second in: blue, red, then blue again melting into the red that came before.
+    assert_eq!(colors, ['b', 'b', 'r', 'r', 'r']);
+    drop(renderer);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_window_keeps_drawing_when_it_is_resized() {
     let dir = folder("window");
     let file = dir.join("a.png");

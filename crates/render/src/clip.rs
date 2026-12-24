@@ -7,11 +7,14 @@ const FPS: usize = 30;
 const SEAM: usize = 30;
 const TICKS: i64 = 10_000_000 / FPS as i64;
 
-/// `progress` gets 0..=1 and returns false to stop. A stopped or failed clip leaves no file.
+/// `progress` gets 0..=1 and returns false to stop. `target` is only touched once the clip is
+/// finished, so stopping keeps whatever was there before.
 pub fn record(content: Content, size: (u32, u32), seconds: usize, target: &Path, progress: impl Fn(f32) -> bool) -> Result<(), String> {
-    let result = draw(content, size, seconds.max(2), target, progress);
+    let partial = target.with_extension("saving.mp4");
+    let result = draw(content, size, seconds.max(2), &partial, progress)
+        .and_then(|()| std::fs::rename(&partial, target).map_err(|e| format!("Could not save the video: {e}")));
     if result.is_err() {
-        let _ = std::fs::remove_file(target);
+        let _ = std::fs::remove_file(&partial);
     }
     result
 }
@@ -20,15 +23,24 @@ fn draw(content: Content, size: (u32, u32), seconds: usize, target: &Path, progr
     let write = |e: windows::core::Error| format!("Could not save the video: {}", e.message());
     let frames = seconds * FPS;
     let pace = content.effects().pace();
+    let is_video = matches!(content, Content::Video { .. });
     // A renderer of our own, so the preview keeps moving meanwhile.
     let renderer = Renderer::start()?;
     renderer.add(1, Target::Offscreen, size);
+    if is_video {
+        // A video can't be asked for a moment before its start. So the clip begins a little way
+        // in, and a second copy of the video plays the part before that for the end to melt into.
+        renderer.add(2, Target::Offscreen, size);
+        renderer.show(2, Some(content.clone()));
+    }
     renderer.show(1, Some(content));
     let shot = |frame: i64, turn: usize| {
         // The view circles once per loop, which shows off the depth and ends where it began.
         let angle = turn as f32 / frames as f32 * TAU;
         let mouse = [0.55 * angle.sin(), 0.35 * angle.cos()];
-        renderer.capture(1, Some(20.0 + frame as f64 / FPS as f64 * pace), Some(mouse))
+        let copy = if is_video && frame < 0 { 2 } else { 1 };
+        renderer.seek(copy, (frame + SEAM as i64) as f64 / FPS as f64);
+        renderer.capture(copy, Some(20.0 + frame as f64 / FPS as f64 * pace), Some(mouse))
     };
     let writer = Writer::new(target, size.0, size.1, TICKS, 9).map_err(write)?;
     let mut bgra = vec![255u8; (size.0 * size.1 * 4) as usize];

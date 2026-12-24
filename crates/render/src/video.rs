@@ -146,8 +146,9 @@ impl Video {
                 manager.ResetDevice(device, token)?;
                 attributes.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &manager)?;
                 attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+                // Fewer frames held in memory. The software decoder gets frame times wrong in this mode.
+                attributes.SetUINT32(&MF_LOW_LATENCY, 1)?;
             }
-            attributes.SetUINT32(&MF_LOW_LATENCY, 1)?; // Fewer frames held in memory.
             let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), &attributes)?;
             reader.SetStreamSelection(ALL, false)?;
             reader.SetStreamSelection(VIDEO, true)?;
@@ -337,6 +338,16 @@ impl Video {
             (Some(next), Some(origin)) => origin + ticks(next.at),
             _ => now + self.frame_time,
         })
+    }
+
+    /// Moves forward to the frame that belongs this long after the start, whatever the clock says.
+    pub fn seek(&mut self, seconds: f64) -> Result<()> {
+        let goal = (seconds * 10_000_000.0).round() as i64;
+        while self.next.as_ref().is_some_and(|n| n.at <= goal) {
+            self.current = self.next.take();
+            self.next = self.decode()?;
+        }
+        Ok(())
     }
 
     /// Call after a pause so playback continues from where it stopped.
