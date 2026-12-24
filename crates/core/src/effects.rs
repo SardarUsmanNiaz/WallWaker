@@ -130,6 +130,11 @@ impl Effects {
         far < 0.004
     }
 
+    /// Seconds of movement per second of real time.
+    pub fn pace(&self) -> f64 {
+        (self.speed as f64 * 2.0).powf(1.5)
+    }
+
     /// True when the picture would never change, so one frame is enough.
     pub fn is_still(&self) -> bool {
         [

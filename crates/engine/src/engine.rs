@@ -45,6 +45,7 @@ const ON_TRAY: u32 = WM_APP + 3;
 
 const RECHECK_TIMER: usize = 1;
 const REBUILD_TIMER: usize = 2;
+const CHANGE_TIMER: usize = 3;
 /// Long enough to swallow a burst of window events, short enough not to notice.
 const RECHECK_MS: u32 = 120;
 const REBUILD_MS: u32 = 600;
@@ -133,7 +134,10 @@ pub fn run() -> Result<(), String> {
         bench: std::env::var_os("LW_BENCH").is_some(),
     };
     ENGINE.set(Some(engine));
-    with(Engine::rebuild);
+    with(|e| {
+        e.rebuild();
+        e.wait_for_turn();
+    });
     unsafe {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -198,6 +202,10 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
             }
             WM_TIMER => {
                 let _ = KillTimer(Some(hwnd), wparam.0);
+                if wparam.0 == CHANGE_TIMER {
+                    with(Engine::take_turns);
+                    return LRESULT(0);
+                }
                 let done = match wparam.0 {
                     RECHECK_TIMER => with(Engine::recheck),
                     REBUILD_TIMER => with(Engine::rebuild),
@@ -390,6 +398,7 @@ impl Engine {
                 self.config.assign(monitor.as_deref(), &wallpaper);
                 self.show_wallpapers(None);
                 self.recheck();
+                self.wait_for_turn(); // A fresh choice gets its full time.
                 self.save()
             }
             Request::Tweak { wallpaper, effects } => {
@@ -415,6 +424,7 @@ impl Engine {
                 }
                 self.config.settings = settings;
                 self.recheck();
+                self.wait_for_turn();
                 self.save()
             }
             Request::SetPaused { paused } => {
@@ -475,13 +485,31 @@ impl Engine {
     }
 
     fn next_wallpaper(&mut self) {
-        let all = self.library.list();
         let current = self.screens.first().and_then(|s| s.wallpaper.clone());
-        let at = all.iter().position(|w| Some(&w.id) == current.as_ref()).map_or(0, |i| i + 1);
-        if let Some(next) = all.get(at % all.len().max(1)) {
+        if let Some(next) = self.library.next(&self.config.settings.change_among, current.as_deref()) {
             self.config.assign(None, &next.id);
             self.show_wallpapers(None);
             let _ = self.save();
+        }
+        self.wait_for_turn();
+    }
+
+    /// Changes the wallpaper by itself, unless someone asked for quiet.
+    fn take_turns(&mut self) {
+        if self.situation.paused_by_user {
+            self.wait_for_turn();
+        } else {
+            self.next_wallpaper();
+        }
+    }
+
+    /// (Re)starts the wait for the next wallpaper.
+    fn wait_for_turn(&self) {
+        unsafe {
+            match self.config.settings.change_ms() {
+                Some(ms) => drop(SetTimer(Some(self.window), CHANGE_TIMER, ms, None)),
+                None => drop(KillTimer(Some(self.window), CHANGE_TIMER)),
+            }
         }
     }
 }

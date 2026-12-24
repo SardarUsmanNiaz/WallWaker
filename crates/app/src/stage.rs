@@ -1,24 +1,14 @@
-//! The live preview: a native window inside ours, drawn by the same renderer as the desktop.
+//! The live preview: the window's own background, drawn by the same renderer as the desktop.
+//! The page above it is see-through wherever it has nothing to show.
 use lw_core::{
     effects::Effects,
     library::{Kind, Library, Wallpaper},
 };
 use lw_render::{Content, Renderer, Target};
-use std::sync::{Mutex, OnceLock};
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::{
-            Dwm::{DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
-            Gdi::ValidateRect,
-        },
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
-            WindowsAndMessaging::*,
-        },
-    },
-    core::w,
+use std::sync::{Arc, Mutex};
+use windows::Win32::{
+    Foundation::HWND,
+    Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute},
 };
 
 const ON_STAGE: u32 = 1;
@@ -30,145 +20,92 @@ pub struct Shot {
     pub rgb: Vec<u8>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    /// Someone is using the window, so the picture should follow the mouse closely.
+    Active,
+    /// In view, but they are busy elsewhere.
+    Background,
+    Minimized,
+}
+
 struct Inner {
-    renderer: Option<Renderer>,
-    window: Option<isize>,
-    size: (i32, i32),
+    renderer: Option<Arc<Renderer>>,
+    size: (u32, u32),
     showing: Option<String>,
-    awake: bool,
-    camera_size: (u32, u32),
+    pace: Pace,
 }
 
 pub struct Stage {
     inner: Mutex<Inner>,
+    /// One off-screen picture at a time. Holds the size it was last set up for.
+    camera: Mutex<(u32, u32)>,
 }
-
-type OnDrop = Box<dyn Fn(Vec<String>) + Send + Sync>;
-static ON_DROP: OnceLock<OnDrop> = OnceLock::new();
 
 pub fn content(library: &Library, w: &Wallpaper, effects: Effects) -> Result<Content, String> {
     let file = |name: &str| library.file(&w.id, name).ok_or("This wallpaper's files are damaged.");
+    let maybe = |name: &Option<String>| name.as_deref().map(file).transpose();
     Ok(match w.kind {
-        Kind::Picture => Content::Picture { image: file(&w.source)?, depth: w.depth.as_deref().map(file).transpose()?, effects },
+        Kind::Picture => Content::Picture { image: file(&w.source)?, depth: maybe(&w.depth)?, behind: maybe(&w.behind)?, effects },
         Kind::Video => Content::Video { path: file(&w.source)?, effects },
         Kind::Scene => Content::Scene { name: w.source.clone(), effects },
     })
 }
 
-unsafe extern "system" fn stage_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    unsafe {
-        match msg {
-            WM_ERASEBKGND => LRESULT(1),
-            WM_PAINT => {
-                let _ = ValidateRect(Some(hwnd), None);
-                LRESULT(0)
-            }
-            WM_DROPFILES => {
-                let drop = HDROP(wparam.0 as _);
-                let count = DragQueryFileW(drop, u32::MAX, None);
-                let files = (0..count)
-                    .map(|i| {
-                        let mut name = vec![0u16; DragQueryFileW(drop, i, None) as usize + 1];
-                        let n = DragQueryFileW(drop, i, Some(&mut name)) as usize;
-                        String::from_utf16_lossy(&name[..n])
-                    })
-                    .collect();
-                DragFinish(drop);
-                if let Some(f) = ON_DROP.get() {
-                    f(files);
-                }
-                LRESULT(0)
-            }
-            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
-        }
-    }
-}
-
-fn create_window(parent: isize) -> windows::core::Result<HWND> {
-    unsafe {
-        let instance = GetModuleHandleW(None)?.into();
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(stage_proc),
-            hInstance: instance,
-            lpszClassName: w!("LwStage"),
-            hCursor: LoadCursorW(None, IDC_ARROW)?,
-            ..Default::default()
-        };
-        RegisterClassW(&class); // Fails harmlessly the second time.
-        let window = CreateWindowExW(
-            WS_EX_NOPARENTNOTIFY,
-            class.lpszClassName,
-            w!(""),
-            WS_CHILD | WS_CLIPSIBLINGS,
-            0,
-            0,
-            1,
-            1,
-            Some(HWND(parent as _)),
-            None,
-            Some(instance),
-            None,
-        )?;
-        DragAcceptFiles(window, true);
-        Ok(window)
-    }
-}
-
 impl Stage {
-    pub fn new(on_drop: impl Fn(Vec<String>) + Send + Sync + 'static) -> Self {
-        let _ = ON_DROP.set(Box::new(on_drop));
-        Self { inner: Mutex::new(Inner { awake: true, ..Default::default() }) }
+    pub fn new() -> Self {
+        Self { inner: Mutex::new(Inner { renderer: None, size: (0, 0), showing: None, pace: Pace::Active }), camera: Mutex::default() }
     }
 
-    pub fn show(&self, library: &Library, parent: isize, w: &Wallpaper, [x, y, width, height]: [i32; 4]) -> Result<(), String> {
-        let content = content(library, w, w.effects.clone())?;
+    fn renderer(&self) -> Result<Arc<Renderer>, String> {
         let mut inner = self.inner.lock().unwrap();
-        inner.start()?;
-        let window = match inner.window {
-            Some(window) => window,
-            None => create_window(parent).map_err(|e| e.message())?.0 as isize,
-        };
-        inner.window = Some(window);
-        let size = (width.max(1), height.max(1));
-        unsafe {
-            SetWindowPos(HWND(window as _), Some(HWND_TOP), x, y, size.0, size.1, SWP_NOACTIVATE | SWP_SHOWWINDOW).map_err(|e| e.message())?;
+        if inner.renderer.is_none() {
+            inner.renderer = Some(Arc::new(Renderer::start()?));
         }
-        let resized = inner.size != size;
-        let changed = inner.showing.as_ref() != Some(&w.id);
-        inner.size = size;
+        Ok(inner.renderer.clone().unwrap())
+    }
+
+    pub fn show(&self, library: &Library, window: isize, size: (u32, u32), w: &Wallpaper) -> Result<(), String> {
+        let content = content(library, w, w.effects.clone())?;
+        let renderer = self.renderer()?;
+        let mut inner = self.inner.lock().unwrap();
+        if inner.size == (0, 0) {
+            renderer.add(ON_STAGE, Target::Behind(window), size);
+            inner.size = size;
+        }
+        renderer.show(ON_STAGE, Some(content));
         inner.showing = Some(w.id.clone());
-        let awake = inner.awake;
-        let renderer = inner.renderer.as_ref().unwrap();
-        if resized {
-            renderer.add(ON_STAGE, Target::Window(window), (size.0 as u32, size.1 as u32));
-        }
-        if resized || changed {
-            renderer.show(ON_STAGE, Some(content));
-        }
-        if awake {
-            renderer.run(ON_STAGE, 60);
-        }
+        inner.run();
         Ok(())
     }
 
-    pub fn hide(&self) {
-        let inner = self.inner.lock().unwrap();
-        if let (Some(window), Some(renderer)) = (inner.window, &inner.renderer) {
-            let _ = unsafe { ShowWindow(HWND(window as _), SW_HIDE) };
-            renderer.sleep(ON_STAGE);
+    pub fn resize(&self, size: (u32, u32)) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.size != (0, 0) && size.0 > 0 && size.1 > 0 {
+            inner.size = size;
+            inner.renderer.as_ref().unwrap().resize(ON_STAGE, size);
         }
     }
 
-    /// Reads the wallpaper's files again, for example once its depth map is ready.
-    pub fn forget(&self, id: &str) {
+    /// Clears the stage.
+    pub fn hide(&self) {
         let mut inner = self.inner.lock().unwrap();
+        inner.showing = None;
         if let Some(renderer) = &inner.renderer {
+            renderer.sleep(ON_STAGE);
+            renderer.show(ON_STAGE, None);
+        }
+    }
+
+    /// Lets go of a wallpaper's files.
+    pub fn forget(&self, id: &str) {
+        let showing = self.inner.lock().unwrap().showing.as_deref() == Some(id);
+        if showing {
+            self.hide();
+        }
+        let _camera = self.camera.lock().unwrap();
+        if let Some(renderer) = &self.inner.lock().unwrap().renderer {
             renderer.show(OFF_STAGE, None);
-            if inner.showing.as_deref() == Some(id) {
-                renderer.show(ON_STAGE, None);
-                inner.showing = None;
-            }
         }
     }
 
@@ -179,27 +116,23 @@ impl Stage {
         }
     }
 
-    pub fn set_awake(&self, awake: bool) {
+    pub fn set_pace(&self, pace: Pace) {
         let mut inner = self.inner.lock().unwrap();
-        if inner.awake == awake {
-            return;
-        }
-        inner.awake = awake;
-        if let (Some(renderer), true) = (&inner.renderer, inner.showing.is_some()) {
-            if awake { renderer.run(ON_STAGE, 60) } else { renderer.sleep(ON_STAGE) }
+        if inner.pace != pace {
+            inner.pace = pace;
+            inner.run();
         }
     }
 
     /// Draws one frame off screen: used for the shelf, the moods, and to prove a file works.
     pub fn capture(&self, library: &Library, w: &Wallpaper, effects: Option<Effects>, size: (u32, u32)) -> Result<Shot, String> {
         let content = content(library, w, effects.unwrap_or_else(|| w.effects.clone()))?;
-        let mut inner = self.inner.lock().unwrap();
-        inner.start()?;
-        if inner.camera_size != size {
-            inner.renderer.as_ref().unwrap().add(OFF_STAGE, Target::Offscreen, size);
-            inner.camera_size = size;
+        let renderer = self.renderer()?;
+        let mut camera = self.camera.lock().unwrap();
+        if *camera != size {
+            renderer.add(OFF_STAGE, Target::Offscreen, size);
+            *camera = size;
         }
-        let renderer = inner.renderer.as_ref().unwrap();
         renderer.show(OFF_STAGE, Some(content));
         let (width, height, rgb) = renderer.capture(OFF_STAGE, Some(13.0), Some([0.3, 0.05]))?;
         Ok(Shot { width, height, rgb })
@@ -207,20 +140,24 @@ impl Stage {
 }
 
 impl Inner {
-    fn start(&mut self) -> Result<(), String> {
-        if self.renderer.is_none() {
-            self.renderer = Some(Renderer::start()?);
+    fn run(&self) {
+        if let (Some(renderer), true) = (&self.renderer, self.showing.is_some()) {
+            match self.pace {
+                Pace::Active => renderer.run(ON_STAGE, 60),
+                Pace::Background => renderer.run(ON_STAGE, 30),
+                Pace::Minimized => renderer.sleep(ON_STAGE),
+            }
         }
-        Ok(())
     }
 }
 
-pub fn frame_color(hwnd: isize, [r, g, b]: [u8; 3]) {
-    let hwnd = HWND(hwnd as _);
-    let (color, dark) = (u32::from_le_bytes([r, g, b, 0]), 1u32);
+/// Rounds the window's corners and gives it an edge in the wallpaper's own colour. Versions
+/// of Windows that don't know how simply ignore this.
+pub fn dress_window(window: isize, [r, g, b]: [u8; 3]) {
+    let window = HWND(window as _);
+    let (color, round) = (u32::from_le_bytes([r, g, b, 0]), DWMWCP_ROUND);
     unsafe {
-        // Both are ignored by versions of Windows that don't know them.
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, (&raw const color).cast(), 4);
+        let _ = DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), 4);
+        let _ = DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, (&raw const color).cast(), 4);
     }
 }

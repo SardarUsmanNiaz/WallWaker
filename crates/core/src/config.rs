@@ -22,6 +22,10 @@ pub struct Settings {
     pub min_visible_percent: u32,
     pub battery: BatteryMode,
     pub start_with_windows: bool,
+    /// Minutes until the next wallpaper takes over. 0 keeps the one that was chosen.
+    pub change_every: u32,
+    /// Which wallpapers take turns: see `Library::matching`.
+    pub change_among: String,
 }
 
 impl Default for Settings {
@@ -32,6 +36,8 @@ impl Default for Settings {
             min_visible_percent: 3,
             battery: BatteryMode::Reduce,
             start_with_windows: false,
+            change_every: 0,
+            change_among: "all".into(),
         }
     }
 }
@@ -39,6 +45,11 @@ impl Default for Settings {
 impl Settings {
     pub fn fps(&self) -> u32 {
         self.max_fps.clamp(5, 240)
+    }
+
+    /// Time between wallpapers in milliseconds, at most a week.
+    pub fn change_ms(&self) -> Option<u32> {
+        (self.change_every > 0).then(|| self.change_every.min(7 * 24 * 60) * 60_000)
     }
 
     pub fn min_visible(&self) -> f32 {
@@ -138,6 +149,8 @@ mod tests {
     fn silly_settings_are_bounded() {
         let s = Settings { max_fps: 0, min_visible_percent: 500, ..Settings::default() };
         assert_eq!(s.fps(), 5);
+        assert_eq!(s.change_ms(), None);
+        assert_eq!(Settings { change_every: u32::MAX, ..s.clone() }.change_ms(), Some(604_800_000));
         assert!(s.min_visible() <= 0.9);
     }
 }

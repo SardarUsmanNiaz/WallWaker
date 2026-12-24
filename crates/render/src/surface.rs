@@ -113,6 +113,23 @@ impl Surface {
         }
     }
 
+    /// Changes size in place. The old picture stays up, stretched, until the next one is drawn.
+    pub fn resize(&mut self, gpu: &Gpu, size: (u32, u32)) -> Result<()> {
+        let size = (size.0.max(1), size.1.max(1));
+        if let Some(Shown { chain, _composition, .. }) = self.shown.take() {
+            unsafe {
+                // Every reference to the old buffers has to be gone first.
+                gpu.ctx.ClearState();
+                gpu.ctx.Flush();
+                chain.ResizeBuffers(0, size.0, size.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?;
+                let back: ID3D11Texture2D = chain.GetBuffer(0)?;
+                self.shown = Some(Shown { target: srgb_target(gpu, &back)?, back, chain, _composition });
+            }
+        }
+        self.size = size;
+        Ok(())
+    }
+
     pub fn target(&self) -> Option<&ID3D11RenderTargetView> {
         self.shown.as_ref().map(|s| &s.target)
     }

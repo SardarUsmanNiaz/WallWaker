@@ -15,6 +15,7 @@ const state = {
   wallpapers: [],
   current: null,
   filter: "all",
+  tab: "library",
   live: null, // what the engine last told us
   depth: { ready: true, megabytes: 0 },
   working: new Set(), // pictures whose depth is being estimated
@@ -30,6 +31,7 @@ function toast(text, seconds = 5) {
   $("toast").textContent = text;
   $("toast").hidden = false;
   clearTimeout(toastTimer);
+  stir();
   toastTimer = setTimeout(() => ($("toast").hidden = true), seconds * 1000);
 }
 
@@ -43,24 +45,47 @@ async function attempt(command, args) {
   }
 }
 
-/* Stage ------------------------------------------------------------------- */
+/* The view: the wallpaper itself, running behind this page ------------------ */
 
-/** The preview is a native window, so it has to be told where the page left room for it. */
-async function placeStage() {
-  const covered = !$("settings").hidden || !$("drop").hidden || !$("library").checkVisibility();
-  if (!state.current || covered) return invoke("stage_hide");
-  const box = $("stage").getBoundingClientRect();
-  const scale = window.devicePixelRatio;
-  const edge = [box.left, box.top, box.right, box.bottom].map((v) => Math.round(v * scale));
+/** Fills the window with the current wallpaper, or says why it can't. */
+async function showView() {
+  if (!state.current) {
+    document.body.classList.add("bare");
+    $("view-note").textContent = "Drop a picture, GIF or video here and it becomes a wallpaper that moves.";
+    return invoke("stage_hide");
+  }
   try {
-    await invoke("stage_show", { id: state.current, rect: [edge[0], edge[1], edge[2] - edge[0], edge[3] - edge[1]] });
-    $("stage-note").textContent = "";
+    await invoke("stage_show", { id: state.current });
+    $("view-note").textContent = "";
+    document.body.classList.remove("bare");
   } catch (error) {
-    invoke("stage_hide");
-    $("stage-note").textContent = String(error);
+    document.body.classList.add("bare");
+    $("view-note").textContent = String(error);
   }
 }
-new ResizeObserver(placeStage).observe($("stage"));
+
+// Leave the mouse alone for a moment and only the wallpaper remains.
+const IDLE_AFTER = 6000;
+let idleTimer;
+function stir() {
+  document.documentElement.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(rest, IDLE_AFTER);
+}
+function rest() {
+  const typing = document.activeElement?.matches("input:not([type=range]), select");
+  const open = !$("settings").hidden || !$("clip").hidden || !$("drop").hidden || document.body.classList.contains("all");
+  if (typing || open || !state.current || !$("toast").hidden) return stir();
+  document.documentElement.classList.add("idle");
+}
+let mouseAt = "";
+window.addEventListener("pointermove", (e) => {
+  // The browser repeats the last position when the page changes under a still mouse.
+  const now = `${e.screenX},${e.screenY}`;
+  if (now !== mouseAt) stir();
+  mouseAt = now;
+});
+for (const event of ["pointerdown", "keydown", "wheel", "focus"]) window.addEventListener(event, stir, { passive: true });
 
 function wear(image) {
   let colors;
@@ -73,13 +98,14 @@ function wear(image) {
   const now = getComputedStyle(document.documentElement);
   style.setProperty("--hue", nearestTurn(parseFloat(now.getPropertyValue("--hue")), colors.hue));
   style.setProperty("--chroma", colors.chroma);
+  style.setProperty("--dim", colors.dim);
   style.setProperty("--glow-hue", nearestTurn(parseFloat(now.getPropertyValue("--glow-hue")), colors.glowHue));
   style.setProperty("--glow-chroma", colors.glowChroma);
   setTimeout(() => {
     const canvas = new OffscreenCanvas(1, 1).getContext("2d");
-    canvas.fillStyle = getComputedStyle(document.body).backgroundColor;
+    canvas.fillStyle = "oklch(0.4 " + colors.chroma + " " + colors.hue + ")";
     canvas.fillRect(0, 0, 1, 1);
-    invoke("frame_color", { rgb: [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)] });
+    invoke("edge_color", { rgb: [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)] });
   }, 750);
 }
 
@@ -91,6 +117,13 @@ function thumbnail(w) {
   return `${convertFileSrc(path)}?v=${state.versions.get(w.id) ?? w.added}`;
 }
 
+const tile = (id) => $("library").querySelector(`[data-id="${id}"]`);
+
+function showFavorite(w) {
+  $("favorite").setAttribute("aria-pressed", w.favorite);
+  $("favorite").lastElementChild.textContent = w.favorite ? "Favourite" : "Add to favourites";
+}
+
 async function select(id) {
   await flushEffects();
   state.current = id;
@@ -98,11 +131,12 @@ async function select(id) {
   if (!w) return;
   $("title").value = w.title;
   $("collections").value = w.collections.join(", ");
-  $("favorite").setAttribute("aria-pressed", w.favorite);
-  for (const item of $("grid").children) item.setAttribute("aria-current", item.dataset.id === id);
+  showFavorite(w);
+  for (const item of $("library").children) item.setAttribute("aria-current", item.dataset.id === id);
+  tile(id)?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   showApplied();
   showLooks(w);
-  await placeStage();
+  await showView();
   if (!w.thumbnail) await keepEffects(w); // Scenes get their picture the first time they're seen.
   else dress(w);
   drawMoods(w);
@@ -134,10 +168,10 @@ function showApplied() {
       ...monitors.map((m, i) => new Option(`${i + 1}: ${m.name}${m.primary ? " (main)" : ""}`, m.id)),
     );
   }
-  for (const item of $("grid").children) {
+  for (const item of $("library").querySelectorAll(".tile")) {
     const used = usedOn(item.dataset.id).length > 0;
     const badge = item.querySelector(".badge");
-    if (used && !badge) item.querySelector(".frame").append(el("span", { className: "badge", textContent: "In use" }));
+    if (used && !badge) item.querySelector(".frame").append(el("span", { className: "badge", textContent: "On desktop" }));
     if (!used) badge?.remove();
   }
 }
@@ -145,28 +179,34 @@ function showApplied() {
 /* Looks: moods and sliders ------------------------------------------------ */
 
 const DIALS = [
-  [["rain", "Rain"], ["glass", "Rain on glass"], ["lightning", "Lightning"], ["snow", "Snow"], ["fog", "Fog"]],
-  [["rays", "Light rays"], ["cursor_light", "Mouse light"], ["motes", "Fireflies"], ["tint", "Light colour"]],
-  [["parallax", "Mouse depth"], ["drift", "Slow drift"], ["speed", "Speed"], ["music", "Follow music"]],
-  [["brightness", "Brightness"], ["saturation", "Colour"], ["warmth", "Warmth"], ["vignette", "Dark edges"]],
+  [["rain", "Rain"], ["glass", "Rain on glass"], ["lightning", "Lightning"], ["snow", "Snow"], ["fog", "Fog"], ["wind", "Moving clouds"]],
+  [["glow", "Glowing lights"], ["rays", "Light rays"], ["cursor_light", "Mouse light"], ["motes", "Fireflies"], ["embers", "Embers"], ["petals", "Falling petals"]],
+  [["tint", "Light colour"], ["parallax", "Mouse depth"], ["drift", "Slow drift"], ["speed", "Speed"], ["music", "Follow music"]],
+  [["brightness", "Brightness"], ["saturation", "Colour"], ["warmth", "Warmth"], ["vignette", "Dark edges"], ["daylight", "Time of day"]],
 ];
-const SCENE_DIALS = new Set(["speed", "music", "brightness", "saturation", "warmth", "vignette", "tint"]);
+const HINTS = {
+  daylight: "Follows the clock: warm mornings and evenings, dim nights",
+  tint: "The colour of rays, fireflies, embers and petals",
+  wind: "Moves the sky, in pictures that have one",
+  music: "Moves with whatever this PC is playing",
+};
+const SCENE_DIALS = new Set(["speed", "music", "brightness", "saturation", "warmth", "vignette", "tint", "daylight"]);
 const toHex = (tint) => "#" + tint.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
 const fromHex = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 const dials = new Map();
 for (const group of DIALS) {
-  const box = el("div", { className: "dial-group" });
+  const box = el("div");
   for (const [key, name] of group) {
     const input = el("input", key === "tint" ? { type: "color" } : { type: "range", min: 0, max: 1, step: 0.01 });
-    const row = el("label", { className: "dial" }, name, input);
+    const row = el("label", { className: "dial", title: HINTS[key] ?? "" }, name, input);
     input.addEventListener("input", () => {
       change({ [key]: key === "tint" ? fromHex(input.value) : Number(input.value) });
     });
     dials.set(key, { input, row });
     box.append(row);
   }
-  $("sliders").append(box);
+  $("adjust").append(box);
 }
 
 function showDials(w) {
@@ -179,31 +219,32 @@ function showDials(w) {
 
 const sameLook = (a, b) =>
   Object.keys(a).every((k) => (k === "tint" ? a.tint.every((v, i) => Math.abs(v - b.tint[i]) < 0.01) : Math.abs(a[k] - b[k]) < 0.005));
-const off = () => ({ ...state.moods[0].effects, parallax: 0, drift: 0 });
+const NEUTRAL = new Set(["brightness", "saturation", "warmth", "speed"]);
+const off = () => Object.fromEntries(Object.entries(state.moods[0].effects).map(([k, v]) => [k, k === "tint" ? v : NEUTRAL.has(k) ? 0.5 : 0]));
 const moodEffects = (id) => (id === "off" ? off() : state.moods.find((m) => m.id === id).effects);
 
 function showLooks(w) {
-  $("moods").hidden = w.kind === "scene";
-  $("scene-note").hidden = w.kind !== "scene";
+  $("tab-moods").hidden = w.kind === "scene"; // Scenes are drawn from scratch and come with their own.
+  if (w.kind === "scene" && state.tab === "moods") openTab("library");
   $("moods").replaceChildren(
     ...[{ id: "off", name: "Original", effects: off() }, ...state.moods].map((mood) => {
-      const button = el("button", { type: "button" }, el("span", { className: "blank" }), mood.name);
+      const button = el("button", { type: "button", className: "tile" }, el("span", { className: "frame" }), el("span", { className: "name", textContent: mood.name }));
       button.setAttribute("role", "radio");
       button.dataset.mood = mood.id;
-      // Speed and music are habits, not looks, so a mood leaves them alone.
-      button.onclick = () => change({ ...mood.effects, speed: current().effects.speed, music: current().effects.music });
+      // Speed, music and time of day are habits, not looks, so a mood leaves them alone.
+      button.onclick = () => change({ ...mood.effects, ...habits(current()) });
       return button;
     }),
   );
   markMood(w);
   showDials(w);
-  showDepthOffer(w);
+  showDepth(w);
 }
+const habits = ({ effects }) => ({ speed: effects.speed, music: effects.music, daylight: effects.daylight });
 
 function markMood(w) {
-  const habits = { speed: w.effects.speed, music: w.effects.music };
   for (const button of $("moods").children) {
-    button.setAttribute("aria-checked", sameLook({ ...moodEffects(button.dataset.mood), ...habits }, w.effects));
+    button.setAttribute("aria-checked", sameLook({ ...moodEffects(button.dataset.mood), ...habits(w) }, w.effects));
   }
 }
 
@@ -216,7 +257,7 @@ async function drawMoods(w) {
       if (state.current !== w.id || !button.isConnected) return;
       const image = el("img", { src: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })), alt: "" });
       image.onload = () => URL.revokeObjectURL(image.src);
-      button.firstChild.replaceWith(image);
+      button.firstChild.replaceChildren(image);
     } catch {
       return; // The stage already says what is wrong with this file.
     }
@@ -264,25 +305,24 @@ async function keepEffects(w) {
   if (!saved.ok) return;
   w.thumbnail = saved.value.thumbnail;
   state.versions.set(w.id, Date.now());
-  const image = $("grid").querySelector(`[data-id="${w.id}"] img`);
-  if (image) image.src = thumbnail(w);
+  const frame = tile(w.id)?.firstChild;
+  if (frame) {
+    if (!frame.querySelector("img")) frame.prepend(el("img", { alt: "", draggable: false }));
+    frame.querySelector("img").src = thumbnail(w);
+  }
   if (state.current === w.id) dress(w);
 }
 
 /* Depth ------------------------------------------------------------------- */
 
-function showDepthOffer(w) {
+function showDepth(w) {
   const working = state.working.has(w.id);
   const missing = w.kind === "picture" && !w.depth;
-  $("depth-offer").hidden = !missing || (state.depth.ready && !working);
-  if (working) $("depth-text").textContent = "Working out what is near and far in this picture. It takes a few seconds and happens once.";
-  else {
-    $("depth-text").textContent =
-      `Add real depth to your own pictures, so rain falls behind the trees. This needs one ${state.depth.megabytes} MB download. ` +
-      "It runs on this PC and your pictures stay here.";
-  }
+  $("depth").hidden = !missing || (state.depth.ready && !working);
+  $("depth-text").textContent = working
+    ? "Working out what is near and far. It takes a few seconds, once."
+    : `Give your own pictures real depth, so they move in 3D and rain falls behind the trees. Needs one ${state.depth.megabytes} MB download. Your pictures never leave this PC.`;
   $("depth-get").hidden = working || downloading;
-  $("depth-get").textContent = "Download";
 }
 
 let downloading = false;
@@ -294,12 +334,12 @@ $("depth-get").onclick = async () => {
   downloading = false;
   $("depth-progress").hidden = true;
   state.depth.ready = result.ok;
-  if (current()) showDepthOffer(current());
+  if (current()) showDepth(current());
 };
 listen("depth-download", ({ payload: [done, total] }) => ($("depth-progress").value = (done / total) * 100));
 
 listen("depth", async ({ payload }) => {
-  const item = $("grid").querySelector(`[data-id="${payload.id}"] .frame`);
+  const item = tile(payload.id)?.firstChild;
   item?.querySelector(".busy")?.remove();
   if (payload.state === "working") {
     state.working.add(payload.id);
@@ -310,14 +350,12 @@ listen("depth", async ({ payload }) => {
     if (payload.state === "failed") toast(`Depth could not be estimated for “${w?.title}”: ${payload.message}`, 8);
     else if (w) {
       w.depth = "depth.png";
+      if (state.current === w.id) await showView(); // The flat picture melts into the living one.
       await keepEffects(w);
-      if (state.current === w.id) {
-        await placeStage();
-        drawMoods(w);
-      }
+      if (state.current === w.id) drawMoods(w);
     }
   }
-  if (current()?.id === payload.id) showDepthOffer(current());
+  if (current()?.id === payload.id) showDepth(current());
 });
 
 /* Shelf ------------------------------------------------------------------- */
@@ -333,18 +371,14 @@ function filters() {
   return list.concat(names.map((n) => [`in:${n}`, n]));
 }
 
+let shown = [];
 function drawShelf() {
   const list = filters();
   if (!list.some(([key]) => key === state.filter)) state.filter = "all";
-  $("filter-list").replaceChildren(
-    ...list.map(([key, name]) => {
-      const button = el("button", { type: "button", textContent: name, onclick: () => ((state.filter = key), drawShelf()) });
-      button.setAttribute("aria-pressed", key === state.filter);
-      return button;
-    }),
-  );
+  $("filter").replaceChildren(...list.map(([key, name]) => new Option(name, key)));
+  $("filter").value = state.filter;
   const words = $("search").value.trim().toLowerCase();
-  const shown = state.wallpapers.filter(
+  shown = state.wallpapers.filter(
     (w) =>
       (state.filter === "all" ||
         (state.filter === "favorite" && w.favorite) ||
@@ -352,24 +386,82 @@ function drawShelf() {
         w.collections.includes(state.filter.slice(3))) &&
       (!words || [w.title, ...w.collections].some((t) => t.toLowerCase().includes(words))),
   );
-  $("grid").replaceChildren(...shown.map(shelfItem));
-  $("empty").hidden = shown.length > 0;
-  $("empty").textContent = words
-    ? `Nothing matches “${$("search").value.trim()}”.`
-    : "Your shelf is empty. Drop a picture, GIF or video anywhere in this window to add it.";
+  $("library").replaceChildren(...shown.map(shelfItem));
+  if (!shown.length) {
+    const why = words ? `Nothing matches “${$("search").value.trim()}”.` : "Your library is empty. Drop a picture, GIF or video anywhere in this window.";
+    $("library").append(el("p", { className: "none", textContent: why }));
+  }
   showApplied();
 }
+$("filter").onchange = () => ((state.filter = $("filter").value), drawShelf());
+
+/* Dock */
+
+function openTab(name) {
+  stir();
+  state.tab = name;
+  for (const tab of ["library", "moods", "adjust"]) {
+    $(tab).hidden = tab !== name;
+    $(`tab-${tab}`).setAttribute("aria-selected", tab === name);
+    $(`tab-${tab}`).tabIndex = tab === name ? 0 : -1;
+  }
+  $("tools").hidden = name !== "library";
+  $(name).querySelector("[aria-checked=true], [aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "center" });
+  if (name !== "library") showAll(false);
+}
+function showAll(open) {
+  stir();
+  document.body.classList.toggle("all", open);
+  $("expand").textContent = open ? "Show less" : "Show all";
+  $("expand").setAttribute("aria-expanded", open);
+  tile(state.current)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+for (const tab of ["library", "moods", "adjust"]) $(`tab-${tab}`).onclick = () => openTab(tab);
+$("expand").onclick = () => showAll(!document.body.classList.contains("all"));
+
+// A strip runs sideways, so let an ordinary mouse wheel move it.
+for (const strip of document.querySelectorAll(".strip")) {
+  strip.addEventListener("wheel", (e) => {
+    if (e.deltaX || document.body.classList.contains("all")) return;
+    strip.scrollBy({ left: e.deltaY * 1.6, behavior: "smooth" });
+  }, { passive: true });
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (!$("clip").hidden) openClip(false);
+    else if (!$("settings").hidden) openSettings(false);
+    else if (document.body.classList.contains("all")) showAll(false);
+    return;
+  }
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!step || e.target.closest?.("input, select, #settings")) return;
+  e.preventDefault();
+  const list = e.target.closest?.("[role=tablist]") ? [...document.querySelectorAll("[role=tab]:not([hidden])")] : state.tab === "moods" ? [...$("moods").children] : null;
+  if (list) {
+    const at = list.findIndex((b) => b.matches("[aria-selected=true], [aria-checked=true]"));
+    const next = list[(at + step + list.length) % list.length];
+    next.click();
+    next.focus();
+    next.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  } else if (shown.length) {
+    const at = shown.findIndex((w) => w.id === state.current);
+    select(shown[(at + step + shown.length) % shown.length].id);
+  }
+});
 
 function shelfItem(w) {
   const image = el("img", { alt: "", loading: "lazy", draggable: false });
   if (w.thumbnail) image.src = thumbnail(w);
   const frame = el("span", { className: "frame" }, image);
   if (state.working.has(w.id)) frame.append(el("span", { className: "busy" }));
-  const item = el("button", { type: "button", className: "item", title: w.title }, frame, el("span", { className: "name", textContent: w.title }));
+  const item = el("button", { type: "button", className: "tile", title: w.title }, frame, el("span", { className: "name", textContent: w.title }));
   item.dataset.id = w.id;
   item.setAttribute("aria-current", w.id === state.current);
-  item.onclick = () => select(w.id);
-  item.ondblclick = () => apply();
+  item.onclick = () => {
+    if (w.id !== state.current) select(w.id);
+    else if (document.body.classList.contains("all")) showAll(false); // A second click goes to it.
+  };
   return item;
 }
 
@@ -384,7 +476,6 @@ function addFiles(paths) {
   toast("Adding…", 60);
   invoke("import_files", { paths });
 }
-listen("files-dropped", ({ payload }) => addFiles(payload));
 listen("imported", ({ payload: { done, total, wallpaper, error } }) => {
   if (wallpaper) {
     state.wallpapers.unshift(wallpaper);
@@ -393,15 +484,16 @@ listen("imported", ({ payload: { done, total, wallpaper, error } }) => {
   }
   if (error) toast(`Could not add ${error}`, 8);
   else toast(done < total ? `Added ${done} of ${total}` : `Added “${wallpaper.title}”`);
-  if (done === total && wallpaper) select(wallpaper.id);
+  if (done === total && wallpaper) {
+    showAll(false);
+    select(wallpaper.id);
+    if (wallpaper.kind !== "scene") openTab("moods"); // What people want to do next.
+  }
 });
 
 window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(({ payload }) => {
   const over = payload.type === "enter" || payload.type === "over";
-  if ($("drop").hidden === over) {
-    $("drop").hidden = !over;
-    placeStage();
-  }
+  $("drop").hidden = !over;
   if (payload.type === "drop" && payload.paths.length) addFiles(payload.paths);
 });
 
@@ -421,8 +513,9 @@ $("title").onchange = async (e) => {
 };
 $("collections").onchange = (e) => edit({ collections: e.target.value.split(",") });
 $("favorite").onclick = async () => {
+  if (!current()) return;
   await edit({ favorite: !current().favorite });
-  $("favorite").setAttribute("aria-pressed", current().favorite);
+  showFavorite(current());
 };
 
 // Deleting takes a second press on the same button, which is quicker than a dialog and just as safe.
@@ -446,9 +539,45 @@ $("remove").onclick = async () => {
   if (next) select(next.id);
   else {
     state.current = null;
-    placeStage();
+    showChosen();
+    showView();
   }
 };
+
+function showChosen() {
+  $("chosen").hidden = !state.current;
+  for (const tab of ["moods", "adjust"]) $(`tab-${tab}`).disabled = !state.current;
+  if (!state.current) openTab("library");
+}
+
+/* Saving a clip ----------------------------------------------------------- */
+
+function openClip(open) {
+  stir();
+  $("clip").hidden = !open;
+  $("clip-toggle").setAttribute("aria-expanded", open);
+  if (open) $("clip-shape").focus();
+}
+$("clip-toggle").onclick = () => openClip($("clip").hidden);
+$("clip").onsubmit = async (e) => {
+  e.preventDefault();
+  const w = current();
+  const safe = w.title.replace(/[\\/:*?"<>|]/g, "").trim() || "Wallpaper";
+  const path = await window.__TAURI__.dialog.save({ defaultPath: `${safe}.mp4`, filters: [{ name: "Video", extensions: ["mp4"] }] });
+  if (!path) return;
+  await flushEffects();
+  $("clip-progress").value = 0;
+  $("clip-choices").hidden = true;
+  $("clip-busy").hidden = false;
+  const saved = await attempt("save_clip", { id: w.id, seconds: Number($("clip-length").value), tall: $("clip-shape").value === "tall", path });
+  $("clip-choices").hidden = false;
+  $("clip-busy").hidden = true;
+  if (!saved.ok) return;
+  openClip(false);
+  toast(saved.value ? `Saved ${path}` : "Stopped. Nothing was saved.");
+};
+$("clip-stop").onclick = () => invoke("stop_clip");
+listen("clip", ({ payload }) => ($("clip-progress").value = payload));
 
 async function apply() {
   const w = current();
@@ -475,7 +604,7 @@ async function readEngine() {
   state.live = await invoke("live");
   const live = state.live;
   $("pause").hidden = !live;
-  if (!live) $("vitals").textContent = "The wallpaper engine isn’t running. Set a wallpaper to start it.";
+  if (!live) $("vitals").textContent = "Nothing on your desktop yet";
   else {
     const { status, cost } = live;
     const reasons = status.monitors.map((m) => m.sleeping);
@@ -500,23 +629,22 @@ setInterval(() => document.visibilityState === "visible" && readEngine(), 2000);
 
 /* Settings ---------------------------------------------------------------- */
 
+const groups = () => filters().map(([key, name]) => [key, key === "all" ? "All wallpapers" : name]);
 const SETTINGS = [
+  ["change_every", "Change by itself", "Your wallpapers take turns.", () => [[0, "Never"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [240, "Every 4 hours"], [1440, "Every day"]]],
+  ["change_among", "Take turns from", "Also what “Next wallpaper” in the tray picks from.", groups],
   ["start_with_windows", "Start with Windows", "Your wallpaper is there from the moment you sign in."],
   ["sleep_in_games", "Sleep during games", "Stop on every monitor while a full-screen app is in front, so the game gets the whole graphics card."],
-  ["battery", "On battery", "Battery saver always puts wallpapers to sleep.", [["reduce", "Move less often"], ["sleep", "Sleep"], ["ignore", "Same as plugged in"]]],
-  ["max_fps", "Smoothness", "The most frames drawn each second. Only mouse movement uses more than 30.", [[30, "30"], [60, "60"], [120, "120"], [240, "240"]]],
-  ["min_visible_percent", "Sleep when covered", "Stop once this little of the desktop can be seen.", [[0, "Completely covered"], [3, "Almost covered"], [15, "Mostly covered"], [50, "Half covered"]]],
+  ["battery", "On battery", "Battery saver always puts wallpapers to sleep.", () => [["reduce", "Move less often"], ["sleep", "Sleep"], ["ignore", "Same as plugged in"]]],
+  ["max_fps", "Smoothness", "The most frames drawn each second. Only mouse movement uses more than 30.", () => [[30, "30"], [60, "60"], [120, "120"], [240, "240"]]],
+  ["min_visible_percent", "Sleep when covered", "Stop once this little of the desktop can be seen.", () => [[0, "Completely covered"], [3, "Almost covered"], [15, "Mostly covered"], [50, "Half covered"]]],
 ];
 
 async function drawSettings() {
-  await readEngine();
-  const settings = state.live?.status.settings;
-  if (!settings) {
-    $("settings-form").replaceChildren(el("p", { textContent: "Set a wallpaper first. Settings appear once the engine is running." }));
-    return;
-  }
+  const settings = await invoke("settings");
   $("settings-form").replaceChildren(
-    ...SETTINGS.map(([key, what, why, options]) => {
+    ...SETTINGS.map(([key, what, why, choices]) => {
+      const options = choices?.();
       const input = options
         ? el("select", {}, ...options.map(([value, name]) => new Option(name, value)))
         : el("input", { type: "checkbox", className: "switch", checked: settings[key] });
@@ -529,18 +657,40 @@ async function drawSettings() {
     }),
   );
 }
-$("settings-toggle").onclick = async () => {
-  const open = $("settings").hidden;
+function openSettings(open) {
+  stir();
   $("settings").hidden = !open;
-  $("library").hidden = open;
-  $("settings-toggle").textContent = open ? "Back to library" : "Settings";
   $("settings-toggle").setAttribute("aria-expanded", open);
-  if (open) drawSettings();
-  placeStage();
+  if (!open) return $("settings-toggle").focus();
+  drawSettings();
+  $("settings-close").focus();
+}
+$("settings-toggle").onclick = () => openSettings(true);
+$("settings-close").onclick = () => openSettings(false);
+$("view").addEventListener("pointerdown", () => {
+  if (!$("settings").hidden) openSettings(false);
+  openClip(false);
+});
+
+/* Window buttons ---------------------------------------------------------- */
+
+const frame = window.__TAURI__.window.getCurrentWindow();
+$("minimize").onclick = () => frame.minimize();
+$("maximize").onclick = () => frame.toggleMaximize();
+$("close").onclick = async () => {
+  await flushEffects();
+  frame.close();
 };
+window.addEventListener("resize", async () => {
+  const full = await frame.isMaximized();
+  $("maximize").setAttribute("aria-label", full ? "Restore" : "Maximise");
+  $("maximize").querySelector("path").setAttribute("d", full ? "M.5 2.500h7v7h-7zM2.500 2.500v-2h7v7h-2" : "M.5.5h9v9h-9z");
+});
 
 /* Start ------------------------------------------------------------------- */
 
+openTab("library");
+stir();
 const begun = await attempt("start");
 if (begun.ok) {
   Object.assign(state, { folder: begun.value.folder, moods: begun.value.moods, wallpapers: begun.value.wallpapers, depth: begun.value.depth });
@@ -548,7 +698,10 @@ if (begun.ok) {
   drawShelf();
   const inUse = state.live?.status.monitors.find((m) => m.wallpaper)?.wallpaper;
   const first = state.wallpapers.find((w) => w.id === inUse) ?? state.wallpapers[0];
+  $("about-app").textContent = `Version ${begun.value.version}. Free and open source, with no ads, accounts or tracking.`;
   if (first) await select(first.id);
+  else showView();
+  showChosen();
   // Fill in any missing pictures quietly, one at a time.
   for (const w of [...state.wallpapers]) if (!w.thumbnail) await keepEffects(w);
 }

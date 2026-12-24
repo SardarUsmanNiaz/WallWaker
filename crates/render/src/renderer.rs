@@ -25,6 +25,7 @@ use windows::{
         Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT},
         Graphics::{Direct3D11::*, Dxgi::Common::*, Dxgi::*},
         System::{Com::*, Threading::*},
+        UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN},
     },
     core::{Error, Result},
 };
@@ -39,7 +40,7 @@ pub enum Content {
 }
 
 impl Content {
-    fn effects(&self) -> &Effects {
+    pub fn effects(&self) -> &Effects {
         match self {
             Self::Picture { effects, .. } | Self::Video { effects, .. } | Self::Scene { effects, .. } => effects,
         }
@@ -78,6 +79,7 @@ type Pixels = std::result::Result<(u32, u32, Vec<u8>), String>;
 enum Command {
     Add { id: SurfaceId, target: Target, size: (u32, u32) },
     Remove(SurfaceId),
+    Resize { id: SurfaceId, size: (u32, u32) },
     Show { id: SurfaceId, content: Option<Content> },
     Effects { id: SurfaceId, effects: Effects },
     /// `None` puts the surface to sleep.
@@ -165,6 +167,9 @@ impl Renderer {
 
     pub fn add(&self, id: SurfaceId, target: Target, size: (u32, u32)) {
         self.remote.send(Command::Add { id, target, size });
+    }
+    pub fn resize(&self, id: SurfaceId, size: (u32, u32)) {
+        self.remote.send(Command::Resize { id, size });
     }
     pub fn remove(&self, id: SurfaceId) {
         self.remote.send(Command::Remove(id));
@@ -409,6 +414,22 @@ impl Worker {
                 self.shared.errors.lock().unwrap().remove(&id);
                 self.shared.frames.lock().unwrap().remove(&id);
             }
+            Command::Resize { id, size } => {
+                let Some(slot) = self.slots.get_mut(&id) else { return };
+                if slot.surface.size == size {
+                    return;
+                }
+                if let Some(Live::Video { stage, .. }) = &mut slot.live {
+                    *stage = None; // Made to measure.
+                }
+                let mut result = slot.surface.resize(&self.gpu, size);
+                if result.is_ok() && slot.live.is_some() && slot.surface.target().is_some() {
+                    result = self.frame(id);
+                }
+                if let Err(e) = result {
+                    self.failed(id, e);
+                }
+            }
             Command::Show { id, content } => {
                 let Some(slot) = self.slots.get_mut(&id) else { return };
                 let same = matches!((&slot.content, &content), (Some(a), Some(b)) if a.same_source(b));
@@ -475,7 +496,12 @@ impl Worker {
         slot.loading = false;
         self.shared.errors.lock().unwrap().remove(&id);
         let Some(content) = slot.content.clone() else { return };
-        let (ticket, size, remote, device) = (slot.ticket, slot.surface.size, self.remote.clone(), self.gpu.device.clone());
+        let (ticket, mut size, remote, device) = (slot.ticket, slot.surface.size, self.remote.clone(), self.gpu.device.clone());
+        if let Target::Behind(_) = slot.surface.kind {
+            // This window can grow to fill the screen. Have enough detail for that from the start.
+            let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+            size = (size.0.max(w as u32), size.1.max(h as u32));
+        }
         match content {
             Content::Scene { name, .. } => {
                 let shader = self.gpu.scene(&name);
@@ -591,8 +617,8 @@ impl Worker {
         {
             slot.melting = !slot.look.approach(content.effects(), 1.0 - (-dt as f32 / MELT).exp());
         }
-        let speed = slot.look.speed as f64;
-        slot.time += dt * (speed * 2.0).powf(1.5);
+        let pace = slot.look.pace();
+        slot.time += dt * pace;
         if slot.time > TIME_WRAP {
             self.start_fade(id);
             let slot = self.slots.get_mut(&id).unwrap();

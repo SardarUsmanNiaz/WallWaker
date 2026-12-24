@@ -88,6 +88,28 @@ impl Library {
         Ok(w)
     }
 
+    /// The wallpapers in `group`: `all`, `favorite`, a kind such as `video`, or `in:` and the
+    /// name of a collection.
+    pub fn matching(&self, group: &str) -> Vec<Wallpaper> {
+        let mut all = self.list();
+        all.retain(|w| match group {
+            "all" => true,
+            "favorite" => w.favorite,
+            "picture" => w.kind == Kind::Picture,
+            "video" => w.kind == Kind::Video,
+            "scene" => w.kind == Kind::Scene,
+            other => other.strip_prefix("in:").is_some_and(|name| w.collections.iter().any(|c| c == name)),
+        });
+        all
+    }
+
+    /// The wallpaper whose turn it is after `current`. `None` when there is no other one.
+    pub fn next(&self, group: &str, current: Option<&str>) -> Option<Wallpaper> {
+        let mut turns = self.matching(group);
+        let at = turns.iter().position(|w| Some(w.id.as_str()) == current).map_or(0, |i| i + 1) % turns.len().max(1);
+        (at < turns.len()).then(|| turns.swap_remove(at)).filter(|w| Some(w.id.as_str()) != current)
+    }
+
     pub fn put(&self, w: &Wallpaper) -> io::Result<()> {
         write_atomic(&self.dir(&w.id)?.join(MANIFEST), &serde_json::to_vec_pretty(w)?)
     }
@@ -169,6 +191,26 @@ mod tests {
             id, title: "T".into(), kind: Kind::Picture, source: "image.jpg".into(), depth: None, behind: None,
             thumbnail: None, effects: Effects::default(), favorite: false, collections: vec![], added,
         }
+    }
+
+    #[test]
+    fn wallpapers_take_turns() {
+        let lib = temp("turns");
+        assert_eq!(lib.next("all", None), None);
+        for (i, id) in ["c", "b", "a"].iter().enumerate() {
+            let mut w = sample(id.to_string(), i as u64);
+            w.favorite = *id != "b";
+            w.collections = vec!["Calm".into()];
+            lib.put(&w).unwrap();
+        }
+        let next = |group: &str, now: Option<&str>| lib.next(group, now).map(|w| w.id);
+        assert_eq!(next("all", None).as_deref(), Some("a"));
+        assert_eq!(next("all", Some("a")).as_deref(), Some("b"));
+        assert_eq!(next("all", Some("c")).as_deref(), Some("a"));
+        assert_eq!(next("favorite", Some("a")).as_deref(), Some("c"));
+        assert_eq!(next("in:Calm", Some("b")).as_deref(), Some("c"));
+        assert_eq!((next("video", Some("a")), next("in:Gone", None)), (None, None));
+        fs::remove_dir_all(lib.root).unwrap();
     }
 
     #[test]

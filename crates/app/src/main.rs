@@ -8,14 +8,17 @@ mod stage;
 
 use lw_core::{
     brand,
-    config::Settings,
+    config::{Config, Settings},
     effects::{Effects, Mood, moods},
     ipc::{Request, Status},
     library::{Library, Wallpaper},
     paths,
 };
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent, ipc::Response};
 
 type Answer<T> = Result<T, String>;
@@ -25,6 +28,8 @@ struct App {
     stage: stage::Stage,
     depth: depth::Queue,
     meter: Mutex<engine::Meter>,
+    /// Cleared to stop the clip that is being saved.
+    recording: AtomicBool,
 }
 
 #[derive(Serialize)]
@@ -167,6 +172,12 @@ fn live(app: State<App>) -> Option<Live> {
     Some(Live { status, cost })
 }
 
+/// Works before the engine has ever been started, too.
+#[tauri::command(async)]
+fn settings() -> Settings {
+    engine::status().map_or_else(|| Config::load().settings, |s| s.settings)
+}
+
 #[tauri::command(async)]
 fn set_settings(settings: Settings) -> Answer<()> {
     engine::ask(&Request::SetSettings { settings })
@@ -186,13 +197,35 @@ fn download_depth_model(handle: AppHandle, app: State<App>) -> Answer<()> {
     Ok(())
 }
 
-/// Puts the live preview at a place in the window, in physical pixels. Runs on the main
-/// thread because that is where its window lives.
-#[tauri::command]
-fn stage_show(window: tauri::WebviewWindow, app: State<App>, id: String, rect: [i32; 4]) -> Answer<()> {
+/// Fills the window with a wallpaper, running live.
+#[tauri::command(async)]
+fn stage_show(window: tauri::WebviewWindow, app: State<App>, id: String) -> Answer<()> {
     let w = app.library.get(&id).map_err(say)?;
     let hwnd = window.hwnd().map_err(say)?.0 as isize;
-    app.stage.show(&app.library, hwnd, &w, rect)
+    let size = window.inner_size().map_err(say)?;
+    app.stage.show(&app.library, hwnd, size.into(), &w)
+}
+
+/// Saves the wallpaper as a short looping video. Returns false if it was stopped.
+#[tauri::command(async)]
+fn save_clip(handle: AppHandle, app: State<App>, id: String, seconds: usize, tall: bool, path: String) -> Answer<bool> {
+    let w = app.library.get(&id).map_err(say)?;
+    let content = stage::content(&app.library, &w, w.effects.clone())?;
+    app.recording.store(true, Ordering::Relaxed);
+    let size = if tall { (1080, 1920) } else { (1920, 1080) };
+    let result = lw_render::clip::record(content, size, seconds.clamp(2, 60), path.as_ref(), |done| {
+        let _ = handle.emit("clip", done);
+        app.recording.load(Ordering::Relaxed)
+    });
+    if !app.recording.swap(false, Ordering::Relaxed) {
+        return Ok(false);
+    }
+    result.map(|_| true)
+}
+
+#[tauri::command]
+fn stop_clip(app: State<App>) {
+    app.recording.store(false, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -200,11 +233,11 @@ fn stage_hide(app: State<App>) {
     app.stage.hide();
 }
 
-/// Colours the title bar to match the page, where Windows supports it.
+/// Colours the window's edge to match the page, where Windows supports it.
 #[tauri::command]
-fn frame_color(window: tauri::WebviewWindow, rgb: [u8; 3]) {
+fn edge_color(window: tauri::WebviewWindow, rgb: [u8; 3]) {
     if let Ok(hwnd) = window.hwnd() {
-        stage::frame_color(hwnd.0 as isize, rgb);
+        stage::dress_window(hwnd.0 as isize, rgb);
     }
 }
 
@@ -227,35 +260,45 @@ fn main() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            start, wallpapers, import_files, edit, tweak, save_effects, mood_preview, remove, apply, live, set_settings,
-            set_paused, download_depth_model, stage_show, stage_hide, frame_color
+            start, wallpapers, import_files, edit, tweak, save_effects, mood_preview, remove, apply, live, settings, set_settings,
+            set_paused, download_depth_model, stage_show, stage_hide, edge_color, save_clip, stop_clip
         ])
         .setup(|app| {
             let library = paths::library_dir();
             app.asset_protocol_scope().allow_directory(&library, true)?;
             let handle = app.handle().clone();
-            let dropped = app.handle().clone();
             app.manage(App {
                 library: Library::open(),
-                stage: stage::Stage::new(move |files| {
-                    let _ = dropped.emit("files-dropped", files);
-                }),
+                stage: stage::Stage::new(),
                 depth: depth::Queue::new(move |event| {
                     let _ = handle.emit("depth", event);
                 }),
                 meter: Mutex::default(),
+                recording: AtomicBool::new(false),
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title(brand::NAME)
                 .inner_size(1240.0, 820.0)
                 .min_inner_size(940.0, 640.0)
                 .center()
+                // The renderer draws behind the page and the page draws its own title bar.
+                .transparent(true)
+                .decorations(false)
+                .shadow(true)
                 .build()?;
             Ok(())
         })
         .on_window_event(|window, event| {
+            let app = window.state::<App>();
+            if let WindowEvent::Resized(size) = event {
+                app.stage.resize((*size).into());
+            }
             if let WindowEvent::Resized(_) | WindowEvent::Focused(_) = event {
-                window.state::<App>().stage.set_awake(!window.is_minimized().unwrap_or(false));
+                app.stage.set_pace(match (window.is_minimized(), window.is_focused()) {
+                    (Ok(true), _) => stage::Pace::Minimized,
+                    (_, Ok(false)) => stage::Pace::Background,
+                    _ => stage::Pace::Active,
+                });
             }
         })
         .run(tauri::generate_context!())

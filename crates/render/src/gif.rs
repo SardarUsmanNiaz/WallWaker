@@ -1,11 +1,8 @@
 //! Turns an animated GIF into H.264 once, at import. A GIF is unpacked on the CPU and
 //! kept as raw frames; a video is decoded by the GPU. Same picture, tiny fraction of the cost.
+use crate::encode::Writer;
 use image::{AnimationDecoder, codecs::gif::GifDecoder, imageops::FilterType};
 use std::{fs::File, io::BufReader, path::Path};
-use windows::{
-    Win32::{Media::MediaFoundation::*, System::Com::{COINIT_MULTITHREADED, CoInitializeEx}},
-    core::HSTRING,
-};
 
 /// Longest GIF we convert, so a broken file can't fill the disk.
 const MAX_FRAMES: usize = 5_000;
@@ -31,7 +28,7 @@ pub fn convert(source: &Path, target: &Path) -> Result<bool, String> {
             // Encoders want even sizes that aren't tiny.
             let scale = 128u32.div_ceil(picture.width().min(picture.height()).max(1)).max(1);
             let (w, h) = ((picture.width() * scale).next_multiple_of(2), (picture.height() * scale).next_multiple_of(2));
-            writer = Some((Writer::new(target, w, h, ticks).map_err(write)?, w, h));
+            writer = Some((Writer::new(target, w, h, ticks, 6).map_err(write)?, w, h));
         }
         let (writer, w, h) = writer.as_mut().unwrap();
         if picture.dimensions() != (*w, *h) {
@@ -47,61 +44,4 @@ pub fn convert(source: &Path, target: &Path) -> Result<bool, String> {
     }
     writer.ok_or("The GIF is empty.")?.0.finish().map_err(write)?;
     Ok(true)
-}
-
-struct Writer {
-    sink: IMFSinkWriter,
-    stream: u32,
-}
-
-fn pack(a: u32, b: u32) -> u64 {
-    (a as u64) << 32 | b as u64
-}
-
-impl Writer {
-    fn new(target: &Path, w: u32, h: u32, ticks: i64) -> windows::core::Result<Self> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            crate::video::startup()?;
-            let sink = MFCreateSinkWriterFromURL(&HSTRING::from(target), None, None)?;
-            let kind = |format| -> windows::core::Result<IMFMediaType> {
-                let t = MFCreateMediaType()?;
-                t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-                t.SetGUID(&MF_MT_SUBTYPE, &format)?;
-                t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-                t.SetUINT64(&MF_MT_FRAME_SIZE, pack(w, h))?;
-                t.SetUINT64(&MF_MT_FRAME_RATE, pack(10_000_000, ticks.clamp(100_000, 10_000_000) as u32))?;
-                t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))?;
-                Ok(t)
-            };
-            let out = kind(MFVideoFormat_H264)?;
-            out.SetUINT32(&MF_MT_AVG_BITRATE, (w * h * 6).clamp(1_500_000, 20_000_000))?;
-            let stream = sink.AddStream(&out)?;
-            let input = kind(MFVideoFormat_RGB32)?;
-            input.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4)?; // Positive: top row first.
-            sink.SetInputMediaType(stream, &input, None)?;
-            sink.BeginWriting()?;
-            Ok(Self { sink, stream })
-        }
-    }
-
-    fn add(&self, bgra: &[u8], time: i64, length: i64) -> windows::core::Result<()> {
-        unsafe {
-            let buffer = MFCreateMemoryBuffer(bgra.len() as u32)?;
-            let mut data = std::ptr::null_mut();
-            buffer.Lock(&mut data, None, None)?;
-            std::ptr::copy_nonoverlapping(bgra.as_ptr(), data, bgra.len());
-            buffer.Unlock()?;
-            buffer.SetCurrentLength(bgra.len() as u32)?;
-            let sample = MFCreateSample()?;
-            sample.AddBuffer(&buffer)?;
-            sample.SetSampleTime(time)?;
-            sample.SetSampleDuration(length)?;
-            self.sink.WriteSample(self.stream, &sample)
-        }
-    }
-
-    fn finish(self) -> windows::core::Result<()> {
-        unsafe { self.sink.Finalize() }
-    }
 }

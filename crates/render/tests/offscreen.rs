@@ -70,3 +70,46 @@ fn a_gif_becomes_a_video_that_plays() {
     drop(renderer);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn resizing_keeps_the_wallpaper() {
+    let dir = folder("resize");
+    let file = dir.join("a.png");
+    RgbaImage::from_pixel(640, 360, Rgba([200, 30, 30, 255])).save(&file).unwrap();
+    let renderer = Renderer::start().unwrap();
+    renderer.add(1, Target::Offscreen, (320, 180));
+    renderer.show(1, picture(file));
+    for size in [(500, 200), (64, 300), (320, 180)] {
+        renderer.resize(1, size);
+        let shot = renderer.capture(1, Some(0.0), None).unwrap();
+        assert_eq!((shot.0, shot.1), size);
+        assert!(close(centre(&shot), [200, 30, 30]));
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_clip_can_be_played_back() {
+    let dir = folder("clip");
+    let (file, video) = (dir.join("a.png"), dir.join("a.mp4"));
+    RgbaImage::from_pixel(640, 360, Rgba([40, 60, 210, 255])).save(&file).unwrap();
+    let steps = std::cell::Cell::new(0);
+    lw_render::clip::record(picture(file.clone()).unwrap(), (320, 180), 2, &video, |_| {
+        steps.set(steps.get() + 1);
+        true
+    })
+    .unwrap();
+    assert_eq!(steps.get(), 60);
+    let renderer = Renderer::start().unwrap();
+    renderer.add(1, Target::Offscreen, (320, 180));
+    renderer.show(1, Some(Content::Video { path: video.clone(), effects: Effects::default() }));
+    let shot = renderer.capture(1, None, None).unwrap();
+    assert!(close(centre(&shot), [40, 60, 210]), "{:?}", centre(&shot));
+    renderer.show(1, None);
+    drop(renderer);
+    // Stopping half way leaves nothing behind.
+    let stopped = dir.join("b.mp4");
+    assert!(lw_render::clip::record(picture(file).unwrap(), (320, 180), 2, &stopped, |done| done < 0.3).is_err());
+    assert!(!stopped.exists());
+    fs::remove_dir_all(dir).unwrap();
+}

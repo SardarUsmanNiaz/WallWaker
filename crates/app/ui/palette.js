@@ -17,7 +17,7 @@ function oklch([r, g, b]) {
 
 const degrees = (a, b) => ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
 
-/** @returns shadows (for surfaces) and glow (for the accent). */
+/** @returns shadows (for surfaces), glow (for the accent), and how much shade text needs (dim). */
 export function palette(image) {
   const canvas = new OffscreenCanvas(48, 27);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -25,12 +25,14 @@ export function palette(image) {
   const { data } = ctx.getImageData(0, 0, 48, 27);
   const shade = { a: 0, b: 0, weight: 0 };
   let best = { score: -1 };
+  let low = 0; // how bright it is down where the controls are
   for (let i = 0; i < data.length; i += 4) {
     const c = oklch([data[i], data[i + 1], data[i + 2]]);
     const weight = 1.15 - c.light;
     shade.a += c.a * weight;
     shade.b += c.b * weight;
     shade.weight += weight;
+    if (i >= data.length / 2) low += c.light / (data.length / 8);
     // The accent is the most colourful bright thing in view: a sun, a window, an aurora.
     const score = c.light * 0.9 + Math.min(c.chroma, 0.16) * 3.2;
     if (score > best.score) best = { score, ...c };
@@ -39,6 +41,7 @@ export function palette(image) {
   return {
     hue: degrees(a, b),
     chroma: Math.min(0.055, Math.max(0.012, Math.hypot(a, b) * 0.75)),
+    dim: Math.min(1, Math.max(0, (low - 0.3) / 0.45)),
     glowHue: degrees(best.a, best.b),
     glowChroma: Math.min(0.13, Math.max(0.03, best.chroma)),
   };
