@@ -17,7 +17,7 @@ fn extension(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
-fn usable(path: &Path) -> bool {
+pub fn usable(path: &Path) -> bool {
     let ext = extension(path);
     ext == "gif" || PICTURES.contains(&ext.as_str()) || VIDEOS.contains(&ext.as_str())
 }
@@ -64,7 +64,6 @@ fn title_from(path: &Path) -> String {
     letters.next().map_or("Untitled".into(), |c| c.to_uppercase().chain(letters).take(80).collect())
 }
 
-/// Copies a file in, checks that it really plays, and picks a mood that suits it.
 pub fn add(library: &Library, stage: &Stage, path: &Path) -> Result<Wallpaper, String> {
     let (path, title) = if path.is_dir() {
         let (file, title) = wallpaper_engine_video(path)?;
@@ -73,19 +72,25 @@ pub fn add(library: &Library, stage: &Stage, path: &Path) -> Result<Wallpaper, S
     } else {
         (path.to_owned(), title_from(path))
     };
-    if !usable(&path) {
+    add_file(library, stage, &path, title, None)
+}
+
+/// Copies a file in, checks that it really plays, and picks a mood that suits it. One from the web
+/// brings its page and its own effects, and is only a try until it is kept.
+pub fn add_file(library: &Library, stage: &Stage, path: &Path, title: String, web: Option<(String, Effects)>) -> Result<Wallpaper, String> {
+    if !usable(path) {
         return Err("this kind of file can't be used as a wallpaper".into());
     }
     let id = library.new_id(&title);
     let dir = library.dir(&id).map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fill(library, stage, &path, &dir, id, title).inspect_err(|_| {
+    fill(library, stage, path, &dir, id, title, web).inspect_err(|_| {
         // Ours: we made this folder a moment ago.
         let _ = fs::remove_dir_all(&dir);
     })
 }
 
-fn fill(library: &Library, stage: &Stage, path: &Path, dir: &Path, id: String, title: String) -> Result<Wallpaper, String> {
+fn fill(library: &Library, stage: &Stage, path: &Path, dir: &Path, id: String, title: String, web: Option<(String, Effects)>) -> Result<Wallpaper, String> {
     let ext = extension(path);
     let (mut kind, mut source) = (Kind::Video, format!("video.{ext}"));
     if ext == "gif" && lw_render::gif::convert(path, &dir.join("video.mp4"))? {
@@ -96,8 +101,15 @@ fn fill(library: &Library, stage: &Stage, path: &Path, dir: &Path, id: String, t
         }
         fs::copy(path, dir.join(&source)).map_err(|e| format!("could not copy it: {e}"))?;
     }
-    let effects = if kind == Kind::Picture { suggest(&dir.join(&source))? } else { Effects::default() };
-    let mut w = Wallpaper { id, title, kind, source, depth: None, behind: None, thumbnail: None, effects, favorite: false, collections: Vec::new(), added: now() };
+    let (page, effects) = match web {
+        Some((page, effects)) => (Some(page), effects),
+        None if kind == Kind::Picture => (None, suggest(&dir.join(&source))?),
+        None => (None, Effects::default()),
+    };
+    let mut w = Wallpaper {
+        id, title, kind, source, depth: None, behind: None, thumbnail: None, effects, favorite: false, collections: Vec::new(), added: now(),
+        trying: page.is_some(), page,
+    };
     thumbnail(library, stage, &mut w)?;
     library.put(&w).map_err(|e| e.to_string())?;
     Ok(w)
@@ -160,7 +172,7 @@ pub fn add_starters(library: &Library) -> Result<(), String> {
         added -= 1;
         Wallpaper {
             id: id.into(), title: title.into(), kind, source: source.into(), depth: None, behind: None, thumbnail: None, effects,
-            favorite: false, collections: Vec::new(), added,
+            favorite: false, collections: Vec::new(), added, page: None, trying: false,
         }
     };
     for (id, title, mood, picture, depth) in [

@@ -41,7 +41,16 @@ pub struct Wallpaper {
     /// Seconds since 1970.
     #[serde(default)]
     pub added: u64,
+    /// The web page it was found on, where its maker is credited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// Being looked at but not kept, so it takes no part in the library.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trying: bool,
 }
+
+/// Edits, saved effects and finished depth maps can arrive together from different threads.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Manifests can come from other people, so a file must stay inside its folder.
 fn inside(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -114,10 +123,8 @@ impl Library {
         write_atomic(&self.dir(&w.id)?.join(MANIFEST), &serde_json::to_vec_pretty(w)?)
     }
 
-    /// Changes one wallpaper's manifest. Edits, saved effects and finished depth maps can
-    /// arrive together from different threads, so each reads and writes under one lock.
+    /// Changes one wallpaper's manifest, reading and writing it under one lock.
     pub fn update(&self, id: &str, change: impl FnOnce(&mut Wallpaper)) -> io::Result<Wallpaper> {
-        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut w = self.get(id)?;
         change(&mut w);
@@ -129,15 +136,28 @@ impl Library {
         self.root.exists()
     }
 
-    /// Newest first. Unreadable entries are skipped so one bad folder can't hide the rest.
+    /// Everything on disk. Unreadable entries are skipped so one bad folder can't hide the rest.
+    fn all(&self) -> impl Iterator<Item = Wallpaper> {
+        let entries = fs::read_dir(&self.root).into_iter().flatten().flatten();
+        entries.filter_map(|e| self.get(e.file_name().to_str()?).ok())
+    }
+
+    /// Newest first.
     pub fn list(&self) -> Vec<Wallpaper> {
-        let Ok(entries) = fs::read_dir(&self.root) else { return Vec::new() };
-        let mut all: Vec<Wallpaper> = entries
-            .flatten()
-            .filter_map(|e| self.get(e.file_name().to_str()?).ok())
-            .collect();
-        all.sort_by(|a, b| b.added.cmp(&a.added).then_with(|| a.title.cmp(&b.title)));
-        all
+        let mut kept: Vec<Wallpaper> = self.all().filter(|w| !w.trying).collect();
+        kept.sort_by(|a, b| b.added.cmp(&a.added).then_with(|| a.title.cmp(&b.title)));
+        kept
+    }
+
+    /// The ones that were only being tried out.
+    pub fn tries(&self) -> Vec<String> {
+        self.all().filter(|w| w.trying).map(|w| w.id).collect()
+    }
+
+    /// Deletes a wallpaper unless it has been kept in the meantime.
+    pub fn drop_try(&self, id: &str) -> io::Result<()> {
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        if self.get(id)?.trying { self.remove(id) } else { Ok(()) }
     }
 
     pub fn remove(&self, id: &str) -> io::Result<()> {
@@ -189,7 +209,7 @@ mod tests {
     fn sample(id: String, added: u64) -> Wallpaper {
         Wallpaper {
             id, title: "T".into(), kind: Kind::Picture, source: "image.jpg".into(), depth: None, behind: None,
-            thumbnail: None, effects: Effects::default(), favorite: false, collections: vec![], added,
+            thumbnail: None, effects: Effects::default(), favorite: false, collections: vec![], added, page: None, trying: false,
         }
     }
 
@@ -225,6 +245,20 @@ mod tests {
         lib.remove(&a).unwrap();
         assert!(lib.remove("junk").is_err());
         assert_eq!(lib.list().len(), 1);
+        fs::remove_dir_all(&lib.root).unwrap();
+    }
+
+    #[test]
+    fn a_try_stays_out_of_the_library_until_it_is_kept() {
+        let lib = temp("try");
+        for id in ["a", "b"] {
+            lib.put(&Wallpaper { trying: true, ..sample(id.into(), 1) }).unwrap();
+        }
+        assert_eq!((lib.list().len(), lib.tries().len(), lib.next("all", None)), (0, 2, None));
+        lib.update("a", |w| w.trying = false).unwrap();
+        lib.drop_try("a").unwrap();
+        lib.drop_try("b").unwrap();
+        assert_eq!((lib.list()[0].id.as_str(), lib.tries().len(), lib.get("b").is_err()), ("a", 0, true));
         fs::remove_dir_all(&lib.root).unwrap();
     }
 

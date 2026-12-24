@@ -36,7 +36,9 @@
           <datalist id="known-collections"></datalist>
           <button id="clip-toggle" class="plain" type="button" aria-expanded="false" aria-controls="clip">Save as video</button>
           <button id="remove" class="plain" type="button">Delete</button>
-          <form id="clip" hidden>
+          <button id="keep" type="button" hidden>Add to library</button>
+          <button id="page" class="plain" type="button" hidden>See it on Wallhaven</button>
+          <form id="clip" class="pop" hidden>
             <fieldset id="clip-choices">
               <label>Shape <select id="clip-shape"><option value="wide">Wide, 1920 × 1080</option><option value="tall">Tall, 1080 × 1920</option></select></label>
               <label>Length <select id="clip-length"><option value="6">6 seconds</option><option value="10" selected>10 seconds</option><option value="20">20 seconds</option></select></label>
@@ -65,17 +67,29 @@
       <nav>
         <div role="tablist" aria-label="Dock">
           <button role="tab" type="button" id="tab-library" aria-controls="library">Library</button>
+          <button role="tab" type="button" id="tab-discover" aria-controls="discover">Discover</button>
           <button role="tab" type="button" id="tab-moods" aria-controls="moods">Moods</button>
           <button role="tab" type="button" id="tab-adjust" aria-controls="adjust">Adjust</button>
         </div>
         <div id="tools">
-          <select id="filter" aria-label="Show"></select>
-          <input id="search" type="search" placeholder="Search" aria-label="Search">
+          <select id="filter" aria-label="Show" data-for="library"></select>
+          <input id="search" type="search" placeholder="Search" aria-label="Search" data-for="library">
+          <select id="feed" aria-label="Show" data-for="discover"></select>
+          <input id="hunt" type="search" placeholder="Search" aria-label="Search Wallhaven" data-for="discover">
           <button id="expand" class="plain" type="button" aria-expanded="false">Show all</button>
-          <button id="add" type="button">Add files</button>
+          <button id="add" type="button" data-for="library">Add files</button>
+          <button id="sites-toggle" type="button" aria-expanded="false" aria-controls="sites" data-for="discover">Live wallpapers</button>
+          <div id="sites" class="pop" hidden>
+            <p>Want one that already moves? These sites have thousands. Save one to your Downloads folder and Wallwaker will offer to add it.</p>
+            <button type="button" data-site="moewalls.com">Open MoeWalls</button>
+            <button type="button" data-site="motionbgs.com">Open MotionBGs</button>
+            <button type="button" data-site="www.desktophut.com">Open DesktopHut</button>
+            <p>They open in your browser, with their own ads and rules. Wallwaker isn't connected to them.</p>
+          </div>
         </div>
       </nav>
-      <div id="library" class="strip" role="tabpanel" aria-labelledby="tab-library"></div>
+      <div id="library" class="strip shelf" role="tabpanel" aria-labelledby="tab-library"></div>
+      <div id="discover" class="strip shelf" role="tabpanel" aria-labelledby="tab-discover" hidden></div>
       <div id="moods" class="strip" role="radiogroup" aria-labelledby="tab-moods" hidden></div>
       <div id="adjust" role="tabpanel" aria-labelledby="tab-adjust" hidden></div>
     </section>
@@ -88,6 +102,6 @@
   </aside>
 
   <div id="drop" hidden><p>Let go to bring it to life</p></div>
-  <div id="toast" role="status" hidden></div>
+  <div id="toast" role="status" hidden><p id="toast-text"></p><button id="toast-do" type="button"></button><button id="toast-no" class="plain" type="button">Not now</button></div>
 </body>
 </html>

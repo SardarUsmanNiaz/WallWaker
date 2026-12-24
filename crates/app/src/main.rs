@@ -2,22 +2,25 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod depth;
+mod discover;
+mod downloads;
 mod engine;
 mod import;
 mod stage;
+mod web;
 
 use lw_core::{
     brand,
     config::{Config, Settings},
     effects::{Effects, Mood, moods},
     ipc::{Request, Status},
-    library::{Library, Wallpaper},
+    library::{Library, Wallpaper, now},
     paths,
 };
 use serde::Serialize;
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent, ipc::Response};
 
@@ -30,6 +33,8 @@ struct App {
     meter: Mutex<engine::Meter>,
     /// Cleared to stop the clip that is being saved.
     recording: AtomicBool,
+    /// Counts pictures asked for, so one that was clicked past can stop early.
+    asked: AtomicU64,
 }
 
 #[derive(Serialize)]
@@ -48,6 +53,19 @@ struct Live {
     cost: Option<engine::Cost>,
 }
 
+impl App {
+    /// Deletes what was tried out and not kept, apart from the one on show.
+    fn drop_tries(&self, showing: Option<&str>) {
+        for id in self.library.tries() {
+            // One whose depth is being worked out right now goes next time.
+            if showing != Some(id.as_str()) && self.depth.skip(&id) {
+                self.stage.forget(&id);
+                let _ = self.library.drop_try(&id);
+            }
+        }
+    }
+}
+
 fn say(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
@@ -55,6 +73,7 @@ fn say(e: impl std::fmt::Display) -> String {
 #[tauri::command(async)]
 fn start(app: State<App>) -> Answer<Start> {
     import::add_starters(&app.library)?;
+    app.drop_tries(None);
     app.depth.catch_up(&app.library);
     Ok(Start {
         name: brand::NAME,
@@ -99,6 +118,58 @@ fn import_files(handle: AppHandle, app: State<App>, paths: Vec<String>) {
         let error = Some("Nothing in there can be used as a wallpaper.".into());
         let _ = handle.emit("imported", Imported { done: 0, total: 0, wallpaper: None, error });
     }
+}
+
+#[tauri::command(async)]
+fn discover(words: String, order: String, anime: bool, page: u32) -> Answer<discover::Page> {
+    discover::browse(&words, &order, anime, page)
+}
+
+/// Downloads a picture to look at. It joins the library only once it is kept. Returns nothing if
+/// another one was asked for in the meantime.
+#[tauri::command(async)]
+fn try_out(app: State<App>, id: String, showing: Option<String>) -> Answer<Option<Wallpaper>> {
+    let turn = app.asked.fetch_add(1, Ordering::Relaxed) + 1;
+    let wanted = || app.asked.load(Ordering::Relaxed) == turn;
+    app.drop_tries(showing.as_deref());
+    let picture = discover::fetch(&id)?;
+    if !wanted() {
+        return Ok(None);
+    }
+    let web = Some((picture.page.clone(), picture.effects.clone()));
+    let w = import::add_file(&app.library, &app.stage, &picture.file, picture.title.clone(), web)
+        .map_err(|e| format!("This picture can't be used: {e}"))?;
+    if !wanted() {
+        app.stage.forget(&w.id);
+        let _ = app.library.drop_try(&w.id);
+        return Ok(None);
+    }
+    app.depth.add(&app.library, &w.id);
+    Ok(Some(w))
+}
+
+#[tauri::command(async)]
+fn keep(app: State<App>, id: String) -> Answer<Wallpaper> {
+    app.library.update(&id, |w| (w.trying, w.added) = (false, now())).map_err(say)
+}
+
+/// Opens the web page a wallpaper came from.
+#[tauri::command(async)]
+fn open_page(app: State<App>, id: String) -> Answer<()> {
+    let page = app.library.get(&id).map_err(say)?.page.filter(|p| discover::is_page(p));
+    web::open(&page.ok_or("This wallpaper has no page.")?)
+}
+
+/// Opens a site that has live wallpapers, then keeps an eye out for what is saved from it.
+#[tauri::command(async)]
+fn open_site(handle: AppHandle, site: String) -> Answer<()> {
+    if !["moewalls.com", "motionbgs.com", "www.desktophut.com"].contains(&site.as_str()) {
+        return Err("Wallwaker doesn't know that site.".into());
+    }
+    downloads::watch(move |file| {
+        let _ = handle.emit("downloaded", file);
+    });
+    web::open(&format!("https://{site}/"))
 }
 
 /// Changes only what a person can edit; the rest of the manifest stays as it is on disk.
@@ -261,7 +332,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             start, wallpapers, import_files, edit, tweak, save_effects, mood_preview, remove, apply, live, settings, set_settings,
-            set_paused, download_depth_model, stage_show, stage_hide, edge_color, save_clip, stop_clip
+            set_paused, download_depth_model, stage_show, stage_hide, edge_color, save_clip, stop_clip,
+            discover, try_out, keep, open_page, open_site
         ])
         .setup(|app| {
             let library = paths::library_dir();
@@ -275,6 +347,7 @@ fn main() {
                 }),
                 meter: Mutex::default(),
                 recording: AtomicBool::new(false),
+                asked: AtomicU64::new(0),
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title(brand::NAME)

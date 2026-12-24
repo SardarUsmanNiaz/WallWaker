@@ -1,4 +1,5 @@
 //! Estimates depth for new pictures in the background, and fetches the model it needs.
+use crate::web;
 use lw_core::{
     fsutil::write_atomic,
     ipc::{Request, send},
@@ -50,11 +51,7 @@ pub fn download(progress: impl Fn(u64, u64)) -> Result<(), String> {
     let file = model_file();
     fs::create_dir_all(paths::models_dir()).map_err(|e| say(&e))?;
     let part = file.with_extension("part");
-    let agent = ureq::Agent::config_builder()
-        .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build())
-        .build()
-        .new_agent();
-    let mut response = agent.get(MODEL_URL).call().map_err(|e| say(&e))?;
+    let mut response = web::agent().get(MODEL_URL).call().map_err(|e| say(&e))?;
     let mut body = response.body_mut().as_reader().take(MODEL_BYTES + 1);
     let mut out = fs::File::create(&part).map_err(|e| say(&e))?;
     let (mut hash, mut done, mut shown, mut buffer) = (Sha256::new(), 0u64, 0u64, vec![0; 256 * 1024]);
@@ -83,6 +80,7 @@ pub fn download(progress: impl Fn(u64, u64)) -> Result<(), String> {
 #[derive(Default)]
 struct Jobs {
     waiting: VecDeque<(Library, String)>,
+    now: Option<String>,
     running: bool,
 }
 
@@ -101,6 +99,13 @@ impl Queue {
         for w in library.list() {
             self.add(library, &w.id);
         }
+    }
+
+    /// Takes a picture off the queue. False if it is being worked on right now.
+    pub fn skip(&self, id: &str) -> bool {
+        let mut jobs = self.jobs.lock().unwrap();
+        jobs.waiting.retain(|(_, waiting)| waiting != id);
+        jobs.now.as_deref() != Some(id)
     }
 
     pub fn add(&self, library: &Library, id: &str) {
@@ -128,7 +133,9 @@ fn work(jobs: &Mutex<Jobs>, report: &dyn Fn(Event)) {
     loop {
         let (library, id) = {
             let mut jobs = jobs.lock().unwrap();
-            match jobs.waiting.pop_front() {
+            let job = jobs.waiting.pop_front();
+            jobs.now = job.as_ref().map(|(_, id)| id.clone());
+            match job {
                 Some(job) => job,
                 None => {
                     jobs.running = false;

@@ -13,6 +13,7 @@ const state = {
   folder: "",
   moods: [],
   wallpapers: [],
+  trying: null, // a picture from Discover that has not been kept
   current: null,
   filter: "all",
   tab: "library",
@@ -21,18 +22,40 @@ const state = {
   working: new Set(), // pictures whose depth is being estimated
   versions: new Map(), // bumps a thumbnail's address after it changes
 };
-const current = () => state.wallpapers.find((w) => w.id === state.current);
+const find = (id) => state.wallpapers.find((w) => w.id === id) ?? (state.trying?.id === id ? state.trying : undefined);
+const current = () => find(state.current);
 const usedOn = (id) => (state.live?.status.monitors ?? []).filter((m) => m.wallpaper === id);
 
 /* Messages ---------------------------------------------------------------- */
 
 let toastTimer;
+let offer = null;
 function toast(text, seconds = 5) {
-  $("toast").textContent = text;
+  offer = null;
+  say(text);
+  toastTimer = setTimeout(() => (arrived.length ? offerArrived() : ($("toast").hidden = true)), seconds * 1000);
+}
+function say(text) {
+  $("toast-text").textContent = text;
+  $("toast-do").hidden = $("toast-no").hidden = !offer;
   $("toast").hidden = false;
   clearTimeout(toastTimer);
   stir();
-  toastTimer = setTimeout(() => ($("toast").hidden = true), seconds * 1000);
+}
+/** A message with a button, which waits until it is answered. */
+function ask(text, button, action) {
+  offer = action;
+  $("toast-do").textContent = button;
+  say(text);
+}
+for (const id of ["toast-do", "toast-no"]) {
+  $(id).onclick = () => {
+    const action = offer;
+    offer = null;
+    $("toast").hidden = true;
+    arrived = [];
+    if (id === "toast-do") action();
+  };
 }
 
 /** Runs a command and shows what went wrong if it fails. */
@@ -65,6 +88,19 @@ async function showView() {
   }
 }
 
+/** Opens one small panel and closes any other. True if that closed one. */
+function openPop(id) {
+  stir();
+  let closed = false;
+  for (const pop of document.querySelectorAll(".pop")) {
+    closed ||= !pop.hidden && pop.id !== id;
+    pop.hidden = pop.id !== id;
+    $(`${pop.id}-toggle`).setAttribute("aria-expanded", pop.id === id);
+  }
+  if (id) $(id).querySelector("select, button").focus();
+  return closed;
+}
+
 // Leave the mouse alone for a moment and only the wallpaper remains.
 const IDLE_AFTER = 6000;
 let idleTimer;
@@ -75,7 +111,7 @@ function stir() {
 }
 function rest() {
   const typing = document.activeElement?.matches("input:not([type=range]), select");
-  const open = !$("settings").hidden || !$("clip").hidden || !$("drop").hidden || document.body.classList.contains("all");
+  const open = !$("settings").hidden || document.querySelector(".pop:not([hidden])") || !$("drop").hidden || document.body.classList.contains("all");
   if (typing || open || !state.current || !$("toast").hidden) return stir();
   document.documentElement.classList.add("idle");
 }
@@ -125,14 +161,24 @@ function showFavorite(w) {
   $("favorite").lastElementChild.textContent = w.favorite ? "Favourite" : "Add to favourites";
 }
 
+/** The name, and what can be done with it: less for a picture that isn't in the library yet. */
+function showFacts(w) {
+  $("title").value = w.title;
+  $("collections").value = w.collections.join(", ");
+  showFavorite(w);
+  for (const id of ["favorite", "collections", "clip-toggle", "remove"]) $(id).hidden = Boolean(w.trying);
+  $("keep").hidden = !w.trying;
+  $("page").hidden = !w.page;
+}
+
 async function select(id) {
+  discover.wanted = null; // Whatever is still downloading should not take over from this.
   await flushEffects();
   state.current = id;
   const w = current();
   if (!w) return;
-  $("title").value = w.title;
-  $("collections").value = w.collections.join(", ");
-  showFavorite(w);
+  showFacts(w);
+  markFound();
   for (const item of $("library").children) item.setAttribute("aria-current", item.dataset.id === id);
   tile(id)?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   showApplied();
@@ -323,7 +369,7 @@ function showDepth(w) {
   $("depth").hidden = !missing || (state.depth.ready && !working);
   $("depth-text").textContent = working
     ? "Working out what is near and far. It takes a few seconds, once."
-    : `Give your own pictures real depth, so they move in 3D and rain falls behind the trees. Needs one ${state.depth.megabytes} MB download. Your pictures never leave this PC.`;
+    : `Give pictures real depth, so they move in 3D and rain falls behind the trees. Needs one ${state.depth.megabytes} MB download. Your pictures never leave this PC.`;
   $("depth-get").hidden = working || downloading;
 }
 
@@ -348,9 +394,10 @@ listen("depth", async ({ payload }) => {
     item?.append(el("span", { className: "busy" }));
   } else {
     state.working.delete(payload.id);
-    const w = state.wallpapers.find((x) => x.id === payload.id);
-    if (payload.state === "failed") toast(`Depth could not be estimated for “${w?.title}”: ${payload.message}`, 8);
-    else if (w) {
+    const w = find(payload.id);
+    if (!w) return; // Only tried out, and gone already.
+    if (payload.state === "failed") toast(`Depth could not be estimated for “${w.title}”: ${payload.message}`, 8);
+    else {
       w.depth = "depth.png";
       if (state.current === w.id) await showView(); // The flat picture melts into the living one.
       await keepEffects(w);
@@ -394,31 +441,42 @@ function drawShelf() {
     $("library").append(el("p", { className: "none", textContent: why }));
   }
   showApplied();
+  markFound();
 }
 $("filter").onchange = () => ((state.filter = $("filter").value), drawShelf());
 
 /* Dock */
 
+const TABS = ["library", "discover", "moods", "adjust"];
+const SHELVES = new Set(["library", "discover"]);
 function openTab(name) {
   stir();
+  openPop(null);
   state.tab = name;
-  for (const tab of ["library", "moods", "adjust"]) {
+  for (const tab of TABS) {
     $(tab).hidden = tab !== name;
     $(`tab-${tab}`).setAttribute("aria-selected", tab === name);
     $(`tab-${tab}`).tabIndex = tab === name ? 0 : -1;
   }
-  $("tools").hidden = name !== "library";
+  $("tools").hidden = !SHELVES.has(name);
+  for (const tool of $("tools").querySelectorAll("[data-for]")) tool.hidden = tool.dataset.for !== name;
   $(name).querySelector("[aria-checked=true], [aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "center" });
-  if (name !== "library") showAll(false);
+  if (!SHELVES.has(name)) showAll(false);
+  if (name === "discover" && !discover.page) browse();
 }
 function showAll(open) {
   stir();
   document.body.classList.toggle("all", open);
   $("expand").textContent = open ? "Show less" : "Show all";
   $("expand").setAttribute("aria-expanded", open);
-  tile(state.current)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const shelf = $(state.tab);
+  shelf.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
-for (const tab of ["library", "moods", "adjust"]) $(`tab-${tab}`).onclick = () => openTab(tab);
+for (const tab of TABS) $(`tab-${tab}`).onclick = () => openTab(tab);
+$("tab-discover").onclick = () => {
+  if (state.tab !== "discover") showAll(true); // Browsing wants the whole window.
+  openTab("discover");
+};
 $("expand").onclick = () => showAll(!document.body.classList.contains("all"));
 
 // A strip runs sideways, so let an ordinary mouse wheel move it.
@@ -431,7 +489,7 @@ for (const strip of document.querySelectorAll(".strip")) {
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (!$("clip").hidden) openClip(false);
+    if (openPop(null)) return;
     else if (!$("settings").hidden) openSettings(false);
     else if (document.body.classList.contains("all")) showAll(false);
     return;
@@ -446,6 +504,12 @@ window.addEventListener("keydown", (e) => {
     next.click();
     next.focus();
     next.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  } else if (state.tab === "discover") {
+    // Looking at one means downloading it, so the arrows only move along the shelf.
+    const tiles = [...$("discover").querySelectorAll(".tile")];
+    const next = tiles[Math.max(0, Math.min(tiles.length - 1, tiles.indexOf(document.activeElement) + step))];
+    next?.focus();
+    next?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   } else if (shown.length) {
     const at = shown.findIndex((w) => w.id === state.current);
     select(shown[(at + step + shown.length) % shown.length].id);
@@ -498,6 +562,166 @@ window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(({ payload }) => {
   $("drop").hidden = !over;
   if (payload.type === "drop" && payload.paths.length) addFiles(payload.paths);
 });
+
+/* Discover: trending pictures from Wallhaven -------------------------------- */
+
+const FEEDS = [
+  ["Popular", [["Trending this week", { order: "1w" }], ["Trending today", { order: "1d" }], ["Trending this month", { order: "1M" }], ["Best of the year", { order: "1y" }], ["Just added", { order: "new" }]]],
+  ["Trending by topic", [
+    ["Anime", { anime: true }], ["Games", { words: "video games" }], ["Cars", { words: "cars" }], ["Space", { words: "space" }],
+    ["Nature", { words: "nature" }], ["Cities", { words: "cityscape" }], ["Cyberpunk", { words: "cyberpunk" }], ["Fantasy", { words: "fantasy art" }],
+    ["Minimal", { words: "minimalism" }], ["Dark", { words: "dark" }],
+  ]],
+];
+const feeds = FEEDS.flatMap(([, list]) => list.map(([, query]) => ({ words: "", order: "3M", anime: false, ...query })));
+let count = 0;
+$("feed").append(...FEEDS.map(([label, list]) => el("optgroup", { label }, ...list.map(([name]) => new Option(name, count++)))));
+$("feed").append(el("option", { value: "search", textContent: "Search results", hidden: true }));
+
+const discover = { page: 0, more: false, busy: false, turn: 0, wanted: null };
+
+/** Starts the chosen list or search from the top. */
+function browse() {
+  Object.assign(discover, { page: 0, more: true, busy: false, turn: discover.turn + 1 });
+  // Empty frames hold the place until the first pictures arrive.
+  $("discover").replaceChildren(...Array.from({ length: 24 }, () => el("span", { className: "tile waiting" }, el("span", { className: "frame" }))));
+  $("discover").scrollTo(0, 0);
+  browseOn();
+}
+
+async function browseOn() {
+  if (discover.busy || !discover.more) return;
+  discover.busy = true;
+  const turn = discover.turn;
+  const words = $("hunt").value.trim();
+  // The menu names what is on show, and a search is none of its lists.
+  if (words) $("feed").value = "search";
+  const query = words ? { words, order: "match", anime: false } : feeds[$("feed").value];
+  let result, problem;
+  try {
+    result = await invoke("discover", { ...query, page: discover.page + 1 });
+  } catch (error) {
+    problem = String(error);
+  }
+  if (turn !== discover.turn) return; // Something else was asked for since.
+  discover.busy = false;
+  for (const old of $("discover").querySelectorAll(".waiting, .none")) old.remove();
+  if (problem) {
+    const again = el("button", { type: "button", textContent: "Try again", onclick: () => (discover.page ? (again.parentNode.remove(), browseOn()) : browse()) });
+    return $("discover").append(el("p", { className: "none", textContent: problem }, again));
+  }
+  discover.page += 1;
+  discover.more = result.more;
+  const known = new Set([...$("discover").children].map((t) => t.dataset.found));
+  $("discover").append(...result.found.filter((f) => !known.has(f.id)).map(foundItem));
+  if (!$("discover").children.length) $("discover").append(el("p", { className: "none", textContent: `Wallhaven has nothing for “${words}”. Try fewer words.` }));
+  markFound();
+  const last = $("discover").lastElementChild;
+  if (discover.more && last.matches(".tile")) nearEnd.observe(last);
+}
+const nearEnd = new IntersectionObserver((seen) => {
+  for (const { isIntersecting, target } of seen) {
+    if (!isIntersecting) continue;
+    nearEnd.unobserve(target);
+    browseOn();
+  }
+}, { root: $("discover"), rootMargin: "700px" });
+
+const sharpness = (f) => (f.width >= 7600 ? "8K" : f.width >= 5000 ? "5K" : f.width >= 3800 ? "4K" : f.width >= 2500 ? "1440p" : "1080p");
+function foundItem(f) {
+  const image = el("img", { alt: "", loading: "lazy", draggable: false, referrerPolicy: "no-referrer", src: f.thumb });
+  const name = sharpness(f) + (f.saves ? `, ${f.saves} ${f.saves === 1 ? "save" : "saves"}` : "");
+  const item = el("button", { type: "button", className: "tile", title: `${f.width} × ${f.height}` }, el("span", { className: "frame" }, image), el("span", { className: "name", textContent: name }));
+  item.dataset.found = f.id;
+  item.dataset.page = f.page;
+  item.onclick = () => tryOut(f, item);
+  return item;
+}
+
+/** Marks what is on show and what is already in the library. */
+function markFound() {
+  const kept = new Set(state.wallpapers.map((w) => w.page));
+  for (const item of $("discover").querySelectorAll("[data-page]")) {
+    item.setAttribute("aria-current", item.dataset.page === current()?.page);
+    const badge = item.querySelector(".badge");
+    if (!kept.has(item.dataset.page)) badge?.remove();
+    else if (!badge) item.firstChild.append(el("span", { className: "badge", textContent: "In your library" }));
+  }
+}
+
+/** Fills the window with a picture, alive, without adding it to the library. */
+async function tryOut(f, item) {
+  const had = [...state.wallpapers, state.trying].find((w) => w?.page === f.page);
+  discover.wanted = f.id;
+  if (had) {
+    showAll(false);
+    await select(had.id);
+    return showCurrentFound();
+  }
+  if (item.querySelector(".busy")) return;
+  const busy = el("span", { className: "busy" });
+  item.firstChild.append(busy);
+  await flushEffects();
+  const got = await attempt("try_out", { id: f.id, showing: state.current });
+  busy.remove();
+  if (!got.value || discover.wanted !== f.id) return;
+  state.trying = got.value;
+  if (state.tab === "discover") showAll(false);
+  await select(got.value.id);
+  showChosen();
+  showCurrentFound();
+}
+function showCurrentFound() {
+  $("discover").querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+}
+
+async function keep() {
+  const w = current();
+  const kept = await attempt("keep", { id: w.id });
+  if (!kept.ok) return false;
+  Object.assign(w, { trying: false, added: kept.value.added });
+  state.trying = null;
+  state.wallpapers.unshift(w);
+  drawShelf();
+  if (state.current === w.id) showFacts(w);
+  return true;
+}
+$("keep").onclick = async () => {
+  const { title } = current();
+  if (await keep()) toast(`Added “${title}” to your library`);
+};
+$("page").onclick = () => attempt("open_page", { id: state.current });
+
+$("feed").onchange = () => {
+  $("hunt").value = "";
+  browse();
+};
+let huntTimer;
+$("hunt").oninput = () => {
+  clearTimeout(huntTimer);
+  if (!$("hunt").value.trim()) $("feed").value = 0;
+  huntTimer = setTimeout(browse, 600);
+};
+
+/* Live wallpapers from sites that open in the browser */
+
+$("sites-toggle").onclick = () => openPop($("sites").hidden ? "sites" : null);
+for (const button of $("sites").querySelectorAll("[data-site]")) {
+  button.onclick = async () => {
+    if ((await attempt("open_site", { site: button.dataset.site })).ok) openPop(null);
+  };
+}
+let arrived = [];
+listen("downloaded", ({ payload }) => {
+  arrived.push(payload);
+  offerArrived();
+});
+function offerArrived() {
+  const files = arrived;
+  const name = files[0].split("\\").pop();
+  const one = files.length === 1;
+  ask(one ? `“${name}” is in your Downloads folder.` : `${files.length} new wallpapers are in your Downloads folder.`, one ? "Add it" : "Add them", () => addFiles(files));
+}
 
 /* Title row --------------------------------------------------------------- */
 
@@ -554,13 +778,7 @@ function showChosen() {
 
 /* Saving a clip ----------------------------------------------------------- */
 
-function openClip(open) {
-  stir();
-  $("clip").hidden = !open;
-  $("clip-toggle").setAttribute("aria-expanded", open);
-  if (open) $("clip-shape").focus();
-}
-$("clip-toggle").onclick = () => openClip($("clip").hidden);
+$("clip-toggle").onclick = () => openPop($("clip").hidden ? "clip" : null);
 $("clip").onsubmit = async (e) => {
   e.preventDefault();
   const w = current();
@@ -575,7 +793,7 @@ $("clip").onsubmit = async (e) => {
   $("clip-choices").hidden = false;
   $("clip-busy").hidden = true;
   if (!saved.ok) return;
-  openClip(false);
+  openPop(null);
   toast(saved.value ? `Saved ${path}` : "Stopped. Nothing was saved.");
 };
 $("clip-stop").onclick = () => invoke("stop_clip");
@@ -585,6 +803,7 @@ async function apply() {
   const w = current();
   if (!w) return;
   await flushEffects();
+  if (w.trying && !(await keep())) return;
   const done = await attempt("apply", { id: w.id, monitor: $("monitor").value || null });
   if (done.ok) await readEngine();
 }
@@ -671,7 +890,7 @@ $("settings-toggle").onclick = () => openSettings(true);
 $("settings-close").onclick = () => openSettings(false);
 $("view").addEventListener("pointerdown", () => {
   if (!$("settings").hidden) openSettings(false);
-  openClip(false);
+  openPop(null);
 });
 
 /* Window buttons ---------------------------------------------------------- */
