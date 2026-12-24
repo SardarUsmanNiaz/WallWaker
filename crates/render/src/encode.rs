@@ -37,7 +37,9 @@ impl Writer {
             let out = kind(MFVideoFormat_H264)?;
             out.SetUINT32(&MF_MT_AVG_BITRATE, (w * h * bits).clamp(1_500_000, 40_000_000))?;
             // Say which colours these are. Players guess otherwise, and not all guess the same.
-            out.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+            // Windows converts small videos with the older formula, whatever is asked for here.
+            let matrix = if h > crate::video::SD_LINES { MFVideoTransferMatrix_BT709 } else { MFVideoTransferMatrix_BT601 };
+            out.SetUINT32(&MF_MT_YUV_MATRIX, matrix.0 as u32)?;
             out.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
             out.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
             out.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;

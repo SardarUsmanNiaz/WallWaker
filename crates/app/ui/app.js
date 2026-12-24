@@ -49,9 +49,10 @@ async function attempt(command, args) {
 
 /** Fills the window with the current wallpaper, or says why it can't. */
 async function showView() {
+  $("view").classList.toggle("empty", !state.current);
   if (!state.current) {
     document.body.classList.add("bare");
-    $("view-note").textContent = "Drop a picture, GIF or video here and it becomes a wallpaper that moves.";
+    $("view-note").textContent = "Drop a picture here";
     return invoke("stage_hide");
   }
   try {
@@ -388,7 +389,7 @@ function drawShelf() {
   );
   $("library").replaceChildren(...shown.map(shelfItem));
   if (!shown.length) {
-    const why = words ? `Nothing matches “${$("search").value.trim()}”.` : "Your library is empty. Drop a picture, GIF or video anywhere in this window.";
+    const why = words ? `Nothing matches “${$("search").value.trim()}”.` : "Your library is empty. Pictures, GIFs, videos and whole folders all work.";
     $("library").append(el("p", { className: "none", textContent: why }));
   }
   showApplied();

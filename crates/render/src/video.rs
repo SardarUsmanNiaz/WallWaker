@@ -57,12 +57,62 @@ pub struct Video {
     processor: Option<Processor>,
     /// No video hardware: frames arrive as plain BGRX in ordinary memory.
     software: bool,
-    /// Bytes per row of a software frame; negative when the bottom row comes first.
-    stride: i32,
+    colors: DXGI_COLOR_SPACE_TYPE,
 }
 
 // Every object here is free-threaded, and a `Video` is only used by one thread at a time.
 unsafe impl Send for Video {}
+
+/// Up to this many lines, video that doesn't say otherwise uses the older colour formula.
+pub(crate) const SD_LINES: u32 = 576;
+
+/// Which colours a file means, from its labels where it has them.
+fn color_space(matrix: Option<u32>, range: Option<u32>, lines: u32) -> DXGI_COLOR_SPACE_TYPE {
+    let is = |m: MFVideoTransferMatrix| matrix == Some(m.0 as u32);
+    let hd = is(MFVideoTransferMatrix_BT709) || (!is(MFVideoTransferMatrix_BT601) && lines > SD_LINES);
+    match (hd, range == Some(MFNominalRange_0_255.0 as u32)) {
+        (true, false) => DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+        (true, true) => DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709,
+        (false, false) => DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601,
+        (false, true) => DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601,
+    }
+}
+
+/// Turns part of an NV12 frame into BGRA. Windows can do this too, but it misreads some labels.
+/// `None` if there are fewer bytes than the size promises.
+fn to_bgra(nv12: &[u8], coded: (usize, usize), corner: (usize, usize), size: (usize, usize), colors: DXGI_COLOR_SPACE_TYPE) -> Option<Vec<u32>> {
+    let ((cw, ch), (left, top), (w, h)) = (coded, corner, size);
+    let (luma, chroma) = nv12.split_at_checked(cw * ch)?;
+    let sd = colors == DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601 || colors == DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601;
+    let full = colors == DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601 || colors == DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709;
+    let (kr, kb) = if sd { (0.299, 0.114) } else { (0.2126, 0.0722) };
+    let kg = 1.0 - kr - kb;
+    let (black, light, tint) = if full { (0, 1.0, 1.0) } else { (16, 255.0 / 219.0, 255.0 / 224.0) };
+    let fixed = |v: f64| (v * 65536.0).round() as i32;
+    let (y_all, v_red, u_blue) = (fixed(light), fixed(tint * 2.0 * (1.0 - kr)), fixed(tint * 2.0 * (1.0 - kb)));
+    let (v_green, u_green) = (fixed(-tint * 2.0 * (1.0 - kr) * kr / kg), fixed(-tint * 2.0 * (1.0 - kb) * kb / kg));
+    let mut out = Vec::with_capacity(w * h);
+    // What the colour of each column adds, shared by two rows. Kept apart so the loops below run many pixels at once.
+    let (mut blue, mut green, mut red) = (vec![0i32; w], vec![0i32; w], vec![0i32; w]);
+    for y in 0..h {
+        let line = y + top;
+        if y == 0 || line % 2 == 0 {
+            let uv = chroma.get(line / 2 * cw..)?.get(..cw)?;
+            for x in 0..w {
+                let at = (x + left) / 2 * 2;
+                let (u, v) = (*uv.get(at)? as i32 - 128, *uv.get(at + 1)? as i32 - 128);
+                (blue[x], green[x], red[x]) = (u * u_blue + 32768, u * u_green + v * v_green + 32768, v * v_red + 32768);
+            }
+        }
+        let light = luma.get(line * cw + left..)?.get(..w)?;
+        out.extend(light.iter().zip(&blue).zip(&green).zip(&red).map(|(((y, b), g), r)| {
+            let y = (*y as i32 - black) * y_all;
+            let part = |tint: i32| ((y + tint) >> 16).clamp(0, 255) as u32;
+            part(*b) | part(*g) << 8 | part(*r) << 16 | 0xff00_0000
+        }));
+    }
+    Some(out)
+}
 
 pub(crate) fn startup() -> Result<()> {
     static STARTED: OnceLock<Result<()>> = OnceLock::new();
@@ -103,7 +153,7 @@ impl Video {
             reader.SetStreamSelection(VIDEO, true)?;
 
             let mut chosen = Err(Error::from(MF_E_INVALIDMEDIATYPE));
-            let formats: &[GUID] = if software { &[MFVideoFormat_RGB32] } else { &[MFVideoFormat_NV12, MFVideoFormat_P010] };
+            let formats: &[GUID] = if software { &[MFVideoFormat_NV12] } else { &[MFVideoFormat_NV12, MFVideoFormat_P010] };
             for format in formats {
                 let wanted = MFCreateMediaType()?;
                 wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -127,7 +177,7 @@ impl Video {
                 origin: None,
                 processor: None,
                 software,
-                stride: 0,
+                colors: DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
                 reader,
             };
             video.read_format()?;
@@ -154,7 +204,10 @@ impl Video {
                 let (x, y) = (area.OffsetX.value as i32, area.OffsetY.value as i32);
                 self.shown = RECT { left: x, top: y, right: x + area.Area.cx, bottom: y + area.Area.cy };
             }
-            self.stride = format.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(self.coded.0 as i32 * 4, |s| s as i32);
+            // The decoder doesn't always pass the labels on, so look at the file's own as well.
+            let native = self.reader.GetNativeMediaType(VIDEO, 0).ok();
+            let label = |key| format.GetUINT32(key).ok().or_else(|| native.as_ref()?.GetUINT32(key).ok());
+            self.colors = color_space(label(&MF_MT_YUV_MATRIX), label(&MF_MT_VIDEO_NOMINAL_RANGE), self.size().1);
             let (num, den) = format.GetUINT64(&MF_MT_FRAME_RATE).map_or((30, 1), pair);
             let fps = (num as f64 / den.max(1) as f64).clamp(1.0, 240.0);
             self.frame_time = Duration::from_secs_f64(1.0 / fps);
@@ -231,26 +284,19 @@ impl Video {
         }
     }
 
-    /// Uploads just the part of a software frame that is picture, top row first.
+    /// Uploads just the part of a software frame that is picture, as ordinary colours.
     fn software_texture(&self, sample: &IMFSample) -> Result<ID3D11Texture2D> {
-        let ((w, h), pitch) = (self.size(), self.stride.unsigned_abs() as usize);
-        let row = w as usize * 4;
-        let mut pixels = Vec::with_capacity(row * h as usize);
+        let (w, h) = self.size();
         unsafe {
             let buffer = sample.ConvertToContiguousBuffer()?;
             let (mut data, mut length) = (std::ptr::null_mut(), 0);
             buffer.Lock(&mut data, None, Some(&mut length))?;
             let bytes = std::slice::from_raw_parts(data, length as usize);
-            for y in 0..h as usize {
-                let y = y + self.shown.top as usize;
-                let y = if self.stride < 0 { (self.coded.1 as usize).saturating_sub(y + 1) } else { y };
-                let start = y * pitch + self.shown.left as usize * 4;
-                pixels.extend_from_slice(bytes.get(start..start + row).unwrap_or(&[]));
-            }
+            let corner = (self.shown.left.max(0) as usize, self.shown.top.max(0) as usize);
+            let coded = (self.coded.0 as usize, self.coded.1 as usize);
+            let pixels = to_bgra(bytes, coded, corner, (w as usize, h as usize), self.colors);
             let _ = buffer.Unlock();
-            if pixels.len() != row * h as usize {
-                return Err(Error::from(MF_E_BUFFERTOOSMALL));
-            }
+            let pixels = pixels.ok_or(Error::from(MF_E_BUFFERTOOSMALL))?;
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: w,
                 Height: h,
@@ -262,7 +308,7 @@ impl Video {
                 BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
                 ..Default::default()
             };
-            let init = D3D11_SUBRESOURCE_DATA { pSysMem: pixels.as_ptr().cast(), SysMemPitch: row as u32, SysMemSlicePitch: 0 };
+            let init = D3D11_SUBRESOURCE_DATA { pSysMem: pixels.as_ptr().cast(), SysMemPitch: w * 4, SysMemSlicePitch: 0 };
             let mut texture = None;
             self.device.CreateTexture2D(&desc, Some(&init), Some(&mut texture))?;
             Ok(texture.unwrap())
@@ -370,11 +416,41 @@ impl Processor {
             // Drivers' automatic "enhancements" cost power and change colours.
             ctx.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
             if let Ok(ctx1) = ctx.cast::<ID3D11VideoContext1>() {
-                let input = if h > 576 { DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709 } else { DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601 };
-                ctx1.VideoProcessorSetStreamColorSpace1(&processor, 0, input);
+                ctx1.VideoProcessorSetStreamColorSpace1(&processor, 0, source.colors);
                 ctx1.VideoProcessorSetOutputColorSpace1(&processor, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
             }
             Ok(Self { video, ctx, list, processor, out_size })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn software_frames_get_the_right_colours() {
+        // A 4x2 frame of the same red as each formula stores it, with a black column to cut off.
+        let frame = |y: u8, u: u8, v: u8| [16, y, y, y, 16, y, y, y, u, v, u, v];
+        let wanted = |out: Option<Vec<u32>>| out.unwrap().iter().map(|p| p.to_le_bytes()).all(|p| p[0].abs_diff(40) < 3 && p[1].abs_diff(40) < 3 && p[2].abs_diff(220) < 3);
+        for (stored, colors) in [
+            (frame(97, 101, 207), DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601),
+            (frame(83, 110, 207), DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709),
+            (frame(78, 107, 218), DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709),
+        ] {
+            assert!(wanted(to_bgra(&stored, (4, 2), (1, 0), (3, 2), colors)), "{colors:?}");
+        }
+        assert!(to_bgra(&[0; 11], (4, 2), (0, 0), (4, 2), DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709).is_none());
+    }
+
+    #[test]
+    fn labels_win_over_guesses() {
+        let (sd, hd) = (Some(MFVideoTransferMatrix_BT601.0 as u32), Some(MFVideoTransferMatrix_BT709.0 as u32));
+        let full = Some(MFNominalRange_0_255.0 as u32);
+        assert_eq!(color_space(None, None, 480), DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601);
+        assert_eq!(color_space(None, None, 1080), DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+        assert_eq!(color_space(hd, None, 480), DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+        assert_eq!(color_space(sd, full, 1080), DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601);
+        assert_eq!(color_space(None, full, 1080), DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709);
     }
 }

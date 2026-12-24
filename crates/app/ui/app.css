@@ -102,12 +102,13 @@ progress::-webkit-progress-value { background: var(--glow); border-radius: 2px; 
 
 #view { display: grid; place-items: center; }
 #view-note { max-width: 44ch; text-align: center; font-size: 15px; pointer-events: none; }
+#view.empty #view-note { font: 600 clamp(38px, 5.4vw, 72px) / 1.1 var(--sign); font-stretch: 78%; }
 
 /* The chosen wallpaper ---------------------------------------------------- */
 
 main { min-width: 0; }
 #chosen { display: flex; align-items: end; justify-content: space-between; gap: 32px; padding: 0 var(--side) 20px; }
-#about { min-width: 0; }
+#about { min-width: 0; flex: 1; }
 
 #title {
   display: block;
@@ -162,9 +163,10 @@ main { min-width: 0; }
 #clip-busy label { grid-template-columns: auto; gap: 8px; }
 #clip-busy progress { width: 100%; }
 
-#depth { display: flex; align-items: center; gap: 14px; margin-top: 10px; max-width: 66ch; }
-#depth p { color: var(--quiet); }
-#depth button { flex: none; }
+#depth { display: flex; align-items: center; gap: 14px; margin-top: 10px; max-width: 720px; }
+#depth p { text-shadow: 0 0 12px var(--shade); }
+#depth button { flex: none; background: var(--ink); color: var(--shade); font-weight: 600; }
+#depth button:hover { background: var(--glow); }
 #depth progress { flex: none; width: 140px; }
 
 #apply-group { display: flex; gap: 8px; flex: none; }
