@@ -1,98 +1,196 @@
-# Wallwaker
+<div align="center">
 
-**Bring any picture to life on your Windows desktop.** Free, open source, no account, no ads, no tracking.
+<br>
 
-![One picture of a cabin, moving, as it goes from a clear evening to snow, golden light, a storm and lantern light](docs/images/hero.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-on-dark.svg">
+  <img src="assets/brand/logo-on-light.svg" alt="Wallwaker" width="440">
+</picture>
 
-Drop in a photo or a piece of art. It works out which parts are near and which are far, so
-the picture gets real depth as your mouse moves, and what was hidden behind a tree is filled
-in when the tree moves aside. Then pick a mood. Rain falls behind the trees and in front of
-them, clouds drift across the sky, windows glow. There is no editor to learn.
+<h3>Bring any picture to life on your Windows desktop</h3>
 
-![The app: a snowy cabin fills the whole window, with a row of moods along the bottom](docs/images/app.jpg)
+Free and open source. No account, no ads, no tracking.
 
-> **Early days.** This is a first version, tested on one Windows 11 PC. There is no signed
-> release yet.
+[![Tests](https://img.shields.io/github/actions/workflow/status/SardarUsmanNiaz/WallCraft/ci.yml?branch=main&style=flat-square&label=tests&labelColor=0E3F49&color=1F7F83)](https://github.com/SardarUsmanNiaz/WallCraft/actions)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10_and_11-FF7A45?style=flat-square&labelColor=0E3F49)
+![Written in Rust](https://img.shields.io/badge/written_in-Rust-FF7A45?style=flat-square&labelColor=0E3F49)
+[![Licence: GPL 3.0](https://img.shields.io/badge/licence-GPL_3.0-FF7A45?style=flat-square&labelColor=0E3F49)](LICENSE)
 
-## What it does
+<br>
 
-- **Living pictures** from JPG, PNG, WebP and BMP, with 13 moods: rain, rain on glass, storm,
-  snow, mist, golden hour, cherry blossom, falling leaves, embers, fireflies, city lights,
-  lantern light, or just depth. Every part of a mood has its own slider
-- **Light that follows the clock**, if you want it: warm mornings and evenings, dim nights
+<img src="docs/images/hero.webp" alt="One still picture of a cabin wakes up: first snow, then golden light, a storm, and lantern light" width="100%">
+
+</div>
+
+<br>
+
+## Drop in a picture. It wakes up.
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/images/step-1.jpg" alt="A flat picture of a cabin in the snow"></td>
+    <td width="33%"><img src="docs/images/step-2.jpg" alt="The same picture coloured by distance, from dark sky to bright trees"></td>
+    <td width="33%"><img src="docs/images/step-3.webp" alt="The picture moving with real depth: the near trees slide past the cabin"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>You add a photo or a piece of art.</b><br>Any JPG, PNG, WebP or BMP.</td>
+    <td valign="top"><b>It works out what is near and far.</b><br>Once per picture, on your own PC.</td>
+    <td valign="top"><b>The picture moves with your mouse.</b><br>What a tree was hiding gets filled in.</td>
+  </tr>
+</table>
+
+Then pick a mood. Rain falls behind the trees and in front of them, clouds drift across the sky
+but not the hills, and windows glow. There is no editor to learn.
+
+## Moods
+
+One click each. Every part of a mood also has its own slider.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/moods/glass.webp" alt="Rain running down glass in front of a moonlit lake"><br>Rain on glass</td>
+    <td width="33%" align="center"><img src="docs/images/moods/golden.webp" alt="Sun rays over a valley"><br>Golden hour</td>
+    <td width="33%" align="center"><img src="docs/images/moods/fireflies.webp" alt="Fireflies over a lake at night"><br>Fireflies</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/moods/autumn.webp" alt="Leaves falling around a cabin"><br>Falling leaves</td>
+    <td align="center"><img src="docs/images/moods/storm.webp" alt="Heavy rain and wind over a lake"><br>Storm</td>
+    <td align="center"><img src="docs/images/moods/blossom.webp" alt="Petals drifting over a valley"><br>Cherry blossom</td>
+  </tr>
+</table>
+
+There are 13 in all. The others are Alive (just depth and movement), Rainy night, Snowfall,
+Morning mist, Embers, City lights and Lantern.
+
+## The window is the wallpaper
+
+There is no small preview box. The wallpaper fills the whole app, and the buttons take their
+colours from it. Stop moving the mouse and the controls fade away.
+
+<img src="docs/images/app-golden.jpg" alt="The app showing a golden valley across the whole window, with a row of moods along the bottom" width="100%">
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/app-lake.jpg" alt="The same window with a moonlit lake, now in dark blue"></td>
+    <td width="50%"><img src="docs/images/app-cabin.jpg" alt="The same window with a snowy cabin, now in soft violet"></td>
+  </tr>
+</table>
+
+## More than pictures
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/images/scenes/aurora.webp" alt="Northern lights over water"><br>Aurora</td>
+    <td width="33%" align="center"><img src="docs/images/scenes/deepfield.webp" alt="A slow pink nebula with stars"><br>Deep field</td>
+    <td width="33%" align="center"><img src="docs/images/scenes/neon.webp" alt="Blurred city lights in the rain"><br>Neon rain</td>
+  </tr>
+</table>
+
+- **Scenes** drawn live by your graphics card: the three above, plus Ridgeline and Silk
+- **Videos**: MP4, MOV, MKV, WebM, AVI and WMV, as long as Windows has the codec
+- **GIFs**, turned into video once so they stop costing processor time
 - **Save as video**: any wallpaper as a looping clip, wide or tall, for your phone or to share
-- **Video wallpapers**: MP4, MOV, MKV, WebM, AVI and WMV, decoded by your graphics card when it
-  can. What plays depends on the codecs Windows has installed
-- **GIFs**, converted once to video so they stop costing processor time
-- **Scenes** drawn live by the graphics card: aurora, deep field, ridgeline, neon rain, silk
+- **Light that follows the clock**: warm mornings and evenings, dim nights, if you want it
 - **Wallpapers that take turns**, from everything, your favourites or one collection
 - **A different wallpaper on each monitor**
-- **A library** with favourites, collections and search. The app window *is* the wallpaper, so
-  what you see is what you get
-- **Everything stays on your PC.** The one download is the depth model (99 MB), and it asks first
 
-![Six wallpapers made with the app](docs/images/moods.jpg)
+## It stays out of the way
 
-## Built to disappear
+The part that runs all day is one small native program. The app window is a separate program,
+and closing it really closes it.
 
-The part that runs all day is one small native program. The library window is a separate
-program that exists only while it is open.
+When nobody can see the wallpaper, it stops. That means when windows cover the desktop, a game
+is full screen, the PC is locked, the display is off or battery saver is on. It doesn't keep
+checking, either: Windows tells it when something changes.
 
-The wallpaper stops completely when windows cover the desktop, a game is full screen, the PC
-is locked, the display is off, or battery saver is on. It waits for Windows to tell it
-something changed, so it does not wake up to check.
+| Wallpaper | Processor | Graphics card | Memory |
+|:--|--:|--:|--:|
+| Living picture | 0.1 to 0.2% | 2 to 6% | 23 to 48 MB |
+| Scene | 0.1% | 2.0 to 3.3% | 24 MB |
+| 1080p video, 30 fps | 0.2% | 13% (video decoder) | 60 MB |
+| **Nobody looking** | **0 to 0.1%** | **0%** | **1 to 3 MB** |
 
-Measured on a Ryzen 5 5600X with an RTX A2000 at 2560x1440, release build, 24 December 2026:
+<details>
+<summary>How this was measured</summary>
+<br>
 
-| Wallpaper | Processor | Graphics card | Memory (working set) |
-|---|---|---|---|
-| Living pictures | 0.1 to 0.2% | 2 to 6% | 23 to 48 MB |
-| Scenes | 0.1% | 2.0 to 3.3% | 24 MB |
-| 1080p H.264 video, 30 fps | 0.2% | 13% (video decoder) | 60 MB |
-| Asleep | 0 to 0.1% | 0% | 1 to 3 MB |
+On one PC: Ryzen 5 5600X, RTX A2000, 2560x1440, release build, 24 December 2026, in short runs of
+about five to seven seconds each. Processor use is a share of the whole chip, as in Task Manager.
+The graphics figure moves around because the card lowers its clock speed when it has little to do.
 
-These are short runs of about seven seconds each on one PC. Processor use is a share of the
-whole chip, as in Task Manager. The graphics figure moves around because the card lowers its
-clock speed when it has little to do. Private memory is higher, 111 to 200 MB, and part of
-that is the graphics driver. While asleep, most of the memory goes back to Windows. Run `bench\run.ps1` to repeat it on yours.
+Memory is the working set. Private memory is higher, 111 to 200 MB, and part of that is the
+graphics driver. While asleep, most of the memory goes back to Windows.
 
-## Compared with others
+Run `bench\run.ps1` to repeat it on your PC. The full tables are in
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md), along with a side by side run against frame-rust.
 
-Wallpaper Engine, Lively Wallpaper and frame-rust all do things this does not, such as web
-wallpapers, and Wallpaper Engine has a huge workshop and a scene editor. If you
-want those, use them.
+</details>
 
-Playing the same 1080p video on the same PC, this engine used about half the processor time of
-frame-rust 3.1.0, and less private and graphics memory. frame-rust had the smaller working set,
-and power draw was about the same. The full tables and their limits are in
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md). We have not measured Wallpaper Engine or Lively.
+## Which one should you use?
 
-## Build it
+| If you want | Use |
+|:--|:--|
+| Your own pictures to come alive in one click, for free | **Wallwaker** |
+| A huge workshop of ready-made wallpapers and a scene editor, and paying for it is fine | [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) |
+| Web pages or games as your wallpaper, for free. It has depth wallpapers too | [Lively Wallpaper](https://github.com/rocksdanister/lively) |
+| Wallpaper Engine scenes in an open-source engine, or Linux | [frame-rust](https://github.com/aliumutidiz/frame-rust) |
+
+## Get it
+
+> [!NOTE]
+> **Wallwaker is brand new and has no download yet.** The first installer is on its way. Until
+> then you can build it yourself. It has been tested on one Windows 11 PC so far, and not yet
+> with several monitors, on Windows 10 or alongside full-screen games. If something breaks,
+> please [open an issue](https://github.com/SardarUsmanNiaz/WallCraft/issues).
 
 You need Windows 10 or 11, [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 
 ```powershell
+git clone https://github.com/SardarUsmanNiaz/WallCraft.git
+cd WallCraft
 cargo build --profile quick -p lw-engine -p lw-app
 target\quick\lw-app.exe
 ```
 
 `tools\package.ps1` builds the installer, and also needs [Node.js](https://nodejs.org).
 
-The engine can be scripted too. In PowerShell, pipe `status` somewhere so it waits for the answer:
+## Private by design
+
+Your pictures never leave your PC. The only thing Wallwaker downloads is the depth model (99 MB),
+and it asks first. Your library is a plain folder at `%LOCALAPPDATA%\lw-desktop`.
+
+## Script it
+
+The engine takes commands. In PowerShell, pipe `status` somewhere so it waits for the answer:
 
 ```powershell
-lw-engine status | ConvertFrom-Json
 lw-engine apply moonlit-lake
 lw-engine pause
+lw-engine status | ConvertFrom-Json
 ```
 
 ## How it works
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design, the reasons behind it and
-the roadmap. In short: Rust, Direct3D 11 and DirectComposition for drawing, Media Foundation
-for video, and [Depth Anything V2 Small](https://github.com/DepthAnything/Depth-Anything-V2)
-(Apache-2.0) for depth, run once per picture on your own processor.
+```mermaid
+flowchart LR
+  you([Your picture]) --> app["App window<br>open only when you need it"]
+  app -- "finds near and far, once" --> lib[("Your library<br>plain files")]
+  lib --> engine["Engine<br>small, always there"]
+  engine -- "sleeps when covered" --> desk([Your desktop])
+```
+
+It is written in Rust. Direct3D 11 and DirectComposition draw the wallpaper, Media Foundation
+plays video, and [Depth Anything V2 Small](https://github.com/DepthAnything/Depth-Anything-V2)
+works out the depth. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design, the
+reasons behind it and what comes next.
+
+## Help out
+
+Ideas, bug reports and pull requests are all welcome. The most useful thing right now is trying
+it on a PC that isn't like ours: Windows 10, two or more monitors, a laptop, an AMD or Intel
+graphics card. If you like where this is going, a star helps other people find it.
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE). The starter pictures were made for this project.
+[GPL-3.0-or-later](LICENSE). The starter pictures were made for this project. Depth Anything V2
+Small is Apache-2.0. The logo is described in [docs/BRAND.md](docs/BRAND.md).
