@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Library</title>
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main id="library">
+    <section id="stage" aria-label="Live preview">
+      <p id="stage-note"></p>
+    </section>
+
+    <aside id="looks" aria-label="Look">
+      <div id="moods" role="radiogroup" aria-label="Moods"></div>
+      <details id="tune">
+        <summary>Fine-tune</summary>
+        <div id="sliders"></div>
+      </details>
+      <p id="scene-note" hidden>This scene is drawn from scratch by your graphics card. Move the mouse and it moves with you.</p>
+      <div id="depth-offer" hidden>
+        <p id="depth-text"></p>
+        <button id="depth-get" type="button"></button>
+        <progress id="depth-progress" max="100" hidden></progress>
+      </div>
+    </aside>
+
+    <header id="title-row">
+      <input id="title" aria-label="Name" spellcheck="false" maxlength="120">
+      <input id="collections" aria-label="Collections, separated by commas" placeholder="Add to a collection" spellcheck="false" list="known-collections">
+      <datalist id="known-collections"></datalist>
+      <button id="favorite" type="button" aria-pressed="false" aria-label="Favourite" title="Favourite">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13a4.9 4.9 0 0 1 0-6.9 4.8 4.8 0 0 1 6.8 0l.6.6.6-.6a4.8 4.8 0 0 1 6.8 0 4.9 4.9 0 0 1 0 6.9z"/></svg>
+      </button>
+      <button id="remove" type="button" aria-label="Delete" title="Delete">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>
+      </button>
+      <div id="apply-group">
+        <select id="monitor" aria-label="Monitor" hidden></select>
+        <button id="apply" type="button">Set as wallpaper</button>
+      </div>
+    </header>
+
+    <section id="shelf" aria-label="Your wallpapers">
+      <nav id="filters">
+        <div id="filter-list" role="group" aria-label="Show"></div>
+        <input id="search" type="search" placeholder="Search" aria-label="Search">
+        <button id="add" type="button">Add files</button>
+      </nav>
+      <div id="grid"></div>
+      <p id="empty" hidden></p>
+    </section>
+  </main>
+
+  <section id="settings" hidden aria-label="Settings">
+    <h1>Settings</h1>
+    <form id="settings-form"></form>
+  </section>
+
+  <footer>
+    <p id="vitals"></p>
+    <button id="pause" type="button" hidden></button>
+    <button id="settings-toggle" type="button" aria-expanded="false">Settings</button>
+  </footer>
+
+  <div id="drop" hidden><p>Drop pictures, GIFs or videos to add them</p></div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

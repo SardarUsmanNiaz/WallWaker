@@ -1,0 +1,12 @@
+[package]
+name = "lw-depth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Estimates how far away everything in a picture is"
+
+[dependencies]
+candle-core = { version = "0.11.1", default-features = false }
+candle-nn = { version = "0.11.1", default-features = false }
+image.workspace = true

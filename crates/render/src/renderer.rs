@@ -433,7 +433,8 @@ impl Worker {
                     let _ = reply.send(Err("no such surface".into()));
                     return;
                 };
-                if slot.live.is_some() {
+                // While something new is loading, `live` is still the old wallpaper.
+                if slot.live.is_some() && !slot.loading {
                     let _ = reply.send(self.capture(id, time, mouse).map_err(|e| e.message()));
                 } else {
                     slot.waiting.push((time, mouse, reply));

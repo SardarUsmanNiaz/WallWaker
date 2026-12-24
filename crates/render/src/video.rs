@@ -56,7 +56,7 @@ pub struct Video {
 // Every object here is free-threaded, and a `Video` is only used by one thread at a time.
 unsafe impl Send for Video {}
 
-fn startup() -> Result<()> {
+pub(crate) fn startup() -> Result<()> {
     static STARTED: OnceLock<Result<()>> = OnceLock::new();
     STARTED.get_or_init(|| unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }).clone()
 }

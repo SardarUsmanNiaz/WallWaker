@@ -428,6 +428,7 @@ impl Engine {
             version: env!("CARGO_PKG_VERSION").into(),
             pid: std::process::id(),
             paused: self.situation.paused_by_user,
+            settings: self.config.settings.clone(),
             monitors: self
                 .screens
                 .iter()

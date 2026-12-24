@@ -1,9 +1,10 @@
 //! Draws wallpapers. Everything runs on one thread owned by [`Renderer`].
 mod audio;
 mod constants;
+pub mod gif;
 mod gpu;
 mod pacing;
-mod picture;
+pub mod picture;
 mod renderer;
 mod surface;
 mod video;

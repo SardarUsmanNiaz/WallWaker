@@ -54,7 +54,6 @@ pub struct Config {
     pub default_wallpaper: Option<String>,
     /// Stable monitor id to wallpaper id.
     pub monitors: BTreeMap<String, String>,
-    pub first_run_done: bool,
 }
 
 impl Config {

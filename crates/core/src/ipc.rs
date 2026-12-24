@@ -51,6 +51,7 @@ pub struct Status {
     pub version: String,
     pub pid: u32,
     pub paused: bool,
+    pub settings: Settings,
     pub monitors: Vec<MonitorStatus>,
     /// Problems worth telling the user about.
     pub errors: Vec<String>,
