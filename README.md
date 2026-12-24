@@ -11,7 +11,9 @@
 
 Free and open source. No account, no ads, no tracking.
 
-[![Tests](https://img.shields.io/github/actions/workflow/status/SardarUsmanNiaz/WallCraft/ci.yml?branch=main&style=flat-square&label=tests&labelColor=0E3F49&color=1F7F83)](https://github.com/SardarUsmanNiaz/WallCraft/actions)
+**[Get it](#get-it)** &nbsp;&nbsp; [Moods](#moods) &nbsp;&nbsp; [What it costs to run](#it-stays-out-of-the-way) &nbsp;&nbsp; [How it works](#how-it-works)
+
+[![Tests](https://img.shields.io/github/actions/workflow/status/SardarUsmanNiaz/WallCraft/ci.yml?branch=main&style=flat-square&label=tests&labelColor=0E3F49)](https://github.com/SardarUsmanNiaz/WallCraft/actions)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10_and_11-FF7A45?style=flat-square&labelColor=0E3F49)
 ![Written in Rust](https://img.shields.io/badge/written_in-Rust-FF7A45?style=flat-square&labelColor=0E3F49)
 [![Licence: GPL 3.0](https://img.shields.io/badge/licence-GPL_3.0-FF7A45?style=flat-square&labelColor=0E3F49)](LICENSE)
