@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Your picture goes to the app window, which finds near and far, once per picture. It is kept in your library as plain files. The engine draws it on your desktop, and sleeps when covered.">
+<defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="#1F7F83"/><stop offset="1" stop-color="#08262E"/></linearGradient>
+<radialGradient id="g"><stop stop-color="#FFD08A" stop-opacity=".6"/><stop offset="1" stop-color="#FFD08A" stop-opacity="0"/></radialGradient>
+<clipPath id="r"><rect width="1200" height="300" rx="20"/></clipPath></defs>
+<g clip-path="url(#r)"><path fill="url(#s)" d="M0 0h1200v300H0z"/>
+<circle cx="1070" cy="92" r="150" fill="url(#g)"/>
+<path d="M-20 128C49 128 61 104 130 104C238.1 104 256.9 148 365 148C473.1 148 491.9 104 600 104C708.1 104 726.9 148 835 148C943.1 148 961.9 92 1070 92C1139 92 1151 60 1220 60" fill="none" stroke="#FFD08A" stroke-width="7"/>
+<circle cx="130" cy="104" r="17" fill="#FFF4E0"/>
+<circle cx="365" cy="148" r="17" fill="#FFF4E0"/>
+<circle cx="600" cy="104" r="17" fill="#FFF4E0"/>
+<circle cx="835" cy="148" r="17" fill="#FFF4E0"/>
+<circle cx="1070" cy="92" r="34" fill="#FF7A45"/>
+<g text-anchor="middle" font-family="'Segoe UI',system-ui,-apple-system,Helvetica,Arial,sans-serif" fill="#FFF4E0">
+<text x="130" y="208" font-size="25" font-weight="600">Your picture</text><text x="130" y="238" font-size="19" opacity=".86">a photo or a</text><text x="130" y="263" font-size="19" opacity=".86">piece of art</text>
+<text x="365" y="208" font-size="25" font-weight="600">App window</text><text x="365" y="238" font-size="19" opacity=".86">finds near and far,</text><text x="365" y="263" font-size="19" opacity=".86">once per picture</text>
+<text x="600" y="208" font-size="25" font-weight="600">Your library</text><text x="600" y="238" font-size="19" opacity=".86">plain files in</text><text x="600" y="263" font-size="19" opacity=".86">one folder</text>
+<text x="835" y="208" font-size="25" font-weight="600">Engine</text><text x="835" y="238" font-size="19" opacity=".86">draws it, and sleeps</text><text x="835" y="263" font-size="19" opacity=".86">when covered</text>
+<text x="1070" y="208" font-size="25" font-weight="600">Your desktop</text><text x="1070" y="238" font-size="19" opacity=".86">behind your icons</text>
+</g></g></svg>

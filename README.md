@@ -173,13 +173,7 @@ lw-engine status | ConvertFrom-Json
 
 ## How it works
 
-```mermaid
-flowchart LR
-  you([Your picture]) --> app["App window<br>open only when you need it"]
-  app -- "finds near and far, once" --> lib[("Your library<br>plain files")]
-  lib --> engine["Engine<br>small, always there"]
-  engine -- "sleeps when covered" --> desk([Your desktop])
-```
+<img src="docs/images/how.svg" alt="Your picture goes to the app window, which finds near and far. It is kept in your library as plain files. The engine draws it on your desktop, and sleeps when covered." width="100%">
 
 It is written in Rust. Direct3D 11 and DirectComposition draw the wallpaper, Media Foundation
 plays video, and [Depth Anything V2 Small](https://github.com/DepthAnything/Depth-Anything-V2)
