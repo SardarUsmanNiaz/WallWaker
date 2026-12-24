@@ -159,7 +159,7 @@ unsafe fn listen(shared: &Shared) -> Result<()> {
                     levels = analyser.feed(std::iter::repeat_n(0.0, frames as usize));
                 } else {
                     let samples = std::slice::from_raw_parts(data as *const f32, frames as usize * 2);
-                    levels = analyser.feed(samples.chunks_exact(2).map(|s| (s[0] + s[1]) * 0.5));
+                    levels = analyser.feed(samples.as_chunks::<2>().0.iter().map(|s| (s[0] + s[1]) * 0.5));
                 }
                 let _ = capture.ReleaseBuffer(frames);
             };

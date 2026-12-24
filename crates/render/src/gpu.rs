@@ -220,7 +220,7 @@ impl Gpu {
             let mut rgb = Vec::with_capacity((desc.Width * desc.Height * 3) as usize);
             for y in 0..desc.Height as usize {
                 let row = std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), desc.Width as usize * 4);
-                rgb.extend(row.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]));
+                rgb.extend(row.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]));
             }
             self.ctx.Unmap(&staging, 0);
             Ok((desc.Width, desc.Height, rgb))

@@ -221,13 +221,16 @@ struct Stage {
     view: ID3D11ShaderResourceView,
 }
 
+/// The moment, the pointer position, and where to send the picture.
+type WaitingCapture = (Option<f64>, Option<[f32; 2]>, Sender<Pixels>);
+
 struct Slot {
     surface: Surface,
     content: Option<Content>,
     live: Option<Live>,
     ticket: u32,
     loading: bool,
-    waiting: Vec<(Option<f64>, Option<[f32; 2]>, Sender<Pixels>)>,
+    waiting: Vec<WaitingCapture>,
     fps: Option<u32>,
     slept_at: Option<Instant>,
     due: Instant,
