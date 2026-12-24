@@ -46,14 +46,14 @@ Measured on a Ryzen 5 5600X with an RTX A2000 at 2560x1440, release build, 24 De
 
 | Wallpaper | Processor | Graphics card | Memory (working set) |
 |---|---|---|---|
-| Living pictures | 0.1% | 0.5 to 2.3% | 46 to 49 MB |
-| Scenes | 0.1% | 2.7 to 3.9% | 50 MB |
-| 1080p H.264 video, 30 fps | 0.2% | 13% (video decoder) | 84 MB |
-| Asleep | 0% | 0% | 5 MB |
+| Living pictures | 0.1% | 2.1 to 2.6% | 23 to 24 MB |
+| Scenes | 0.1% | 2.0 to 3.3% | 24 MB |
+| 1080p H.264 video, 30 fps | 0.2% | 13% (video decoder) | 60 MB |
+| Asleep | 0% | 0% | 3 MB |
 
-These are short runs of about six seconds each on one PC. Processor use is a share of the
+These are short runs of about seven seconds each on one PC. Processor use is a share of the
 whole chip, as in Task Manager. The graphics figure moves around because the card lowers its
-clock speed when it has little to do. Private memory is higher, 109 to 200 MB, and part of
+clock speed when it has little to do. Private memory is higher, 111 to 200 MB, and part of
 that is the graphics driver. While asleep, most of the memory goes back to Windows. Run `bench\run.ps1` to repeat it on yours.
 
 ## Compared with others

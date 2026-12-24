@@ -41,6 +41,23 @@ What this does not show:
 - One short clip, one monitor, one graphics card. Laptops with two GPUs may differ.
 - Asleep, ours keeps its last frame on screen so it can come back without a flash.
 
+- The comparison used a build from earlier the same day. Video playback has changed since only
+  in how it picks colours, and measures the same: 0.17% processor and 13.2% graphics card.
+
+## Each kind of wallpaper
+
+`bench\run.ps1`, release build, one run of 7 s each at 2560x1440.
+
+| Wallpaper | Processor | Graphics card | Working set | Private memory | Graphics memory |
+|---|---|---|---|---|---|
+| Moonlit lake (rain) | 0.05% | 2.1% | 24 MB | 145 MB | 72 MB |
+| Golden valley (light rays) | 0.06% | 2.6% | 23 MB | 146 MB | 72 MB |
+| Winter cabin (snow) | 0.07% | 2.6% | 24 MB | 146 MB | 72 MB |
+| Aurora (scene) | 0.11% | 2.0% | 24 MB | 111 MB | 39 MB |
+| Deep field (scene) | 0.13% | 3.3% | 24 MB | 111 MB | 39 MB |
+| 1080p H.264 video, 30 fps | 0.17% | 13.2% | 60 MB | 200 MB | 102 MB |
+| Asleep | 0% | 0% | 3 MB | 124 MB | 41 MB |
+
 ## Definitions
 
 - **Processor:** share of the whole chip, as in Task Manager.
