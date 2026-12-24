@@ -71,6 +71,8 @@ struct Engine {
     screens: Vec<Screen>,
     next_surface: u32,
     situation: Situation,
+    /// A visibility check is already on its way.
+    recheck_due: bool,
     watcher: Watcher,
     tray: Tray,
     requests: Receiver<(Request, Sender<Response>)>,
@@ -123,6 +125,7 @@ pub fn run() -> Result<(), String> {
         screens: Vec::new(),
         next_surface: 1,
         situation: Situation::default(),
+        recheck_due: false,
         watcher: Watcher::new(window, ON_WINDOWS_MOVED),
         tray: Tray::new(window, ON_TRAY),
         requests,
@@ -170,7 +173,11 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
                 if wparam.0 as u32 == EVENT_SYSTEM_FOREGROUND {
                     with(|e| e.watcher.follow_front());
                 }
-                SetTimer(Some(hwnd), RECHECK_TIMER, RECHECK_MS, None);
+                // Leave a running timer alone. Restarting it on every event would put the check off
+                // for as long as events keep coming.
+                if with(|e| !std::mem::replace(&mut e.recheck_due, true)).unwrap_or(true) {
+                    SetTimer(Some(hwnd), RECHECK_TIMER, RECHECK_MS, None);
+                }
                 LRESULT(0)
             }
             ON_REQUEST => {
@@ -191,11 +198,14 @@ unsafe extern "system" fn controller(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
             }
             WM_TIMER => {
                 let _ = KillTimer(Some(hwnd), wparam.0);
-                match wparam.0 {
+                let done = match wparam.0 {
                     RECHECK_TIMER => with(Engine::recheck),
                     REBUILD_TIMER => with(Engine::rebuild),
-                    _ => None,
+                    _ => Some(()),
                 };
+                if done.is_none() {
+                    SetTimer(Some(hwnd), wparam.0, RECHECK_MS, None); // Busy just now. Try again.
+                }
                 LRESULT(0)
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
@@ -339,6 +349,7 @@ impl Engine {
 
     /// Looks at what covers each screen and starts or stops it to match.
     fn recheck(&mut self) {
+        self.recheck_due = false;
         let covered = if self.bench { Vec::new() } else { watch::covered_areas() };
         self.situation.fullscreen_app = !self.bench && watch::fullscreen_in_front();
         for screen in &mut self.screens {

@@ -49,7 +49,8 @@ impl Watcher {
             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
             (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
             (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
-            (EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE),
+            // Showing matters too: a window can appear without coming to the front.
+            (EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE),
             (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
         ]
         .map(|(a, b)| hook(a, b, 0, 0))

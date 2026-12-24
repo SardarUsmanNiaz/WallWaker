@@ -1,5 +1,6 @@
 //! `lw-engine <command>`: scripting and troubleshooting from a terminal.
 use lw_core::ipc::{Request, Response, send};
+use std::io::Write;
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 
 const HELP: &str = "\
@@ -11,6 +12,15 @@ Usage: lw-engine [command]
   pause | resume               stop or continue all movement
   snapshot <file.png> [monitor]  save what the wallpaper looks like now
   quit                         stop the engine";
+
+/// `println!` panics when whoever was reading has gone away.
+fn say(text: &str) {
+    let _ = writeln!(std::io::stdout(), "{text}");
+}
+
+fn complain(text: &str) {
+    let _ = writeln!(std::io::stderr(), "{text}");
+}
 
 pub fn run(args: &[String]) -> i32 {
     let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
@@ -26,26 +36,26 @@ pub fn run(args: &[String]) -> i32 {
             Request::Snapshot { path, monitor: arg(2) }
         }
         _ => {
-            println!("{HELP}");
+            say(HELP);
             return if matches!(args[0].as_str(), "help" | "--help" | "-h") { 0 } else { 2 };
         }
     };
     match send(&request) {
         Ok(Response::Ok) => 0,
         Ok(Response::Status(status)) => {
-            println!("{}", serde_json::to_string_pretty(&status).unwrap_or_default());
+            say(&serde_json::to_string_pretty(&status).unwrap_or_default());
             0
         }
         Ok(Response::Error { message }) => {
-            eprintln!("{message}");
+            complain(&message);
             1
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("The engine is not running.");
+            complain("The engine is not running.");
             3
         }
         Err(e) => {
-            eprintln!("{e}");
+            complain(&e.to_string());
             1
         }
     }

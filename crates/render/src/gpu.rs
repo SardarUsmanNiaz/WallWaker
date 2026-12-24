@@ -7,6 +7,7 @@ use windows::{
         Graphics::{
             Direct3D::*, Direct3D11::*, DirectComposition::*, Dxgi::*,
         },
+        System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize},
     },
     core::{Interface, Result},
 };
@@ -190,6 +191,8 @@ impl Gpu {
             if let Ok(dxgi) = self.device.cast::<IDXGIDevice3>() {
                 dxgi.Trim();
             }
+            // We may sleep for hours. Let Windows give the memory to whatever is in use instead.
+            let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
     }
 

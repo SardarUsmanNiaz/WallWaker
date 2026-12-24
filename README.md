@@ -66,10 +66,10 @@ target\quick\lw-app.exe
 
 `tools\package.ps1` builds the installer, and also needs [Node.js](https://nodejs.org).
 
-The engine can be scripted too:
+The engine can be scripted too. In PowerShell, pipe `status` somewhere so it waits for the answer:
 
 ```powershell
-lw-engine status
+lw-engine status | ConvertFrom-Json
 lw-engine apply moonlit-lake
 lw-engine pause
 ```
