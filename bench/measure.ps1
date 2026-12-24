@@ -10,10 +10,10 @@
   does part of the work for every wallpaper app and hiding that would be unfair.
   Compare apps on the same PC with the same wallpaper, resolution, frame rate and power plan.
 #>
-param([Parameter(Mandatory)][string[]]$Process, [int]$Seconds = 10, [string]$Label = '', [switch]$Json)
+param([string[]]$Process, [int[]]$Id, [int]$Seconds = 10, [string]$Label = '', [switch]$Json)
 $ErrorActionPreference = 'Stop'
-$targets = @(Get-Process -Name $Process -ErrorAction SilentlyContinue)
-if (-not $targets) { throw "Not running: $($Process -join ', ')" }
+$targets = @(if ($Id) { Get-Process -Id $Id -ErrorAction SilentlyContinue } else { Get-Process -Name $Process -ErrorAction SilentlyContinue })
+if (-not $targets) { throw "Not running: $($Process + $Id -join ', ')" }
 $dwm = @(Get-Process -Name dwm -ErrorAction SilentlyContinue)
 $cores = [Environment]::ProcessorCount
 $ids = $targets.Id

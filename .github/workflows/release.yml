@@ -1,0 +1,25 @@
+# Push a tag such as v0.1.0 to get a draft release with an installer.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - shell: powershell
+        run: tools\package.ps1
+      - name: Draft the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd target/release/bundle/nsis
+          sha256sum *.exe > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --draft --generate-notes *.exe SHA256SUMS.txt

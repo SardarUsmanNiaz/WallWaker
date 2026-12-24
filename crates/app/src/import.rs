@@ -4,7 +4,6 @@ use lw_core::{
     effects::{Effects, moods, suggest_mood},
     fsutil::write_atomic,
     library::{Kind, Library, Wallpaper, now},
-    paths,
 };
 use std::{
     fs,
@@ -150,26 +149,27 @@ macro_rules! starter {
 
 /// Fills a brand-new library so the first run has something to show.
 pub fn add_starters(library: &Library) -> Result<(), String> {
-    if paths::library_dir().exists() {
+    if library.exists() {
         return Ok(());
     }
     let say = |e: std::io::Error| format!("Could not create the library: {e}");
-    let added = now() - 10; // Anything added by hand comes first.
-    let blank = |id: &str, title: &str, kind, source: &str, effects| Wallpaper {
-        id: id.into(), title: title.into(), kind, source: source.into(), depth: None, thumbnail: None, effects,
-        favorite: false, collections: Vec::new(), added,
+    // One second apart so they stay in this order, and in the past so anything added by hand
+    // comes first. The first one is what a new person sees, so it shows what the app is for.
+    let mut added = now();
+    let mut blank = |id: &str, title: &str, kind, source: &str, effects| {
+        added -= 1;
+        Wallpaper {
+            id: id.into(), title: title.into(), kind, source: source.into(), depth: None, thumbnail: None, effects,
+            favorite: false, collections: Vec::new(), added,
+        }
     };
-    for (i, (id, title, mood, picture, depth)) in [
+    for (id, title, mood, picture, depth) in [
         starter!("moonlit-lake", "Moonlit lake", "rain"),
         starter!("golden-valley", "Golden valley", "golden"),
         starter!("winter-cabin", "Winter cabin", "snow"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ] {
         let effects = moods().into_iter().find(|m| m.id == mood).map(|m| m.effects).unwrap_or_default();
         let mut w = blank(id, title, Kind::Picture, "image.jpg", effects);
-        w.added = added - i as u64;
         w.depth = Some("depth.png".into());
         let dir = library.dir(id).map_err(say)?;
         write_atomic(&dir.join("image.jpg"), picture).map_err(say)?;
@@ -185,6 +185,20 @@ pub fn add_starters(library: &Library) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_library_opens_on_a_picture_and_keeps_its_order() {
+        let root = std::env::temp_dir().join(format!("lw-starters-{}", std::process::id()));
+        let library = Library::at(root.clone());
+        add_starters(&library).unwrap();
+        let titles = || library.list().into_iter().map(|w| w.title).collect::<Vec<_>>();
+        assert_eq!(titles(), ["Moonlit lake", "Golden valley", "Winter cabin", "Aurora", "Deep field", "Ridgeline", "Neon rain", "Silk"]);
+        // Deleted starters stay deleted.
+        library.remove("moonlit-lake").unwrap();
+        add_starters(&library).unwrap();
+        assert_eq!(titles().len(), 7);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn titles_are_readable() {
@@ -209,7 +223,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lw-we-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("v.mp4"), "").unwrap();
-        let mut check = |json: &str| {
+        let check = |json: &str| {
             fs::write(dir.join("project.json"), json).unwrap();
             wallpaper_engine_video(&dir)
         };

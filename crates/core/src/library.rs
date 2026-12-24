@@ -100,6 +100,10 @@ impl Library {
         Ok(w)
     }
 
+    pub fn exists(&self) -> bool {
+        self.root.exists()
+    }
+
     /// Newest first. Unreadable entries are skipped so one bad folder can't hide the rest.
     pub fn list(&self) -> Vec<Wallpaper> {
         let Ok(entries) = fs::read_dir(&self.root) else { return Vec::new() };

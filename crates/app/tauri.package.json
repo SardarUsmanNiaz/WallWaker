@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "../../target/release/lw-engine.exe": "lw-engine.exe"
+    }
+  }
+}

@@ -2,20 +2,39 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "WallCraft",
   "identifier": "app.lw.desktop",
-  "build": { "frontendDist": "ui" },
+  "build": {
+    "frontendDist": "ui"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [],
     "security": {
       "csp": "default-src 'self'; img-src 'self' blob: data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
-      "assetProtocol": { "enable": true, "scope": [] }
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["../../assets/icon.ico", "../../assets/icon.png"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "../../assets/icon.ico",
+      "../../assets/icon.png"
+    ],
     "licenseFile": "../../LICENSE",
-    "windows": { "webviewInstallMode": { "type": "downloadBootstrapper" }, "nsis": { "installMode": "currentUser" } }
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer.nsh"
+      }
+    },
+    "shortDescription": "Bring any picture to life on your desktop"
   }
 }
