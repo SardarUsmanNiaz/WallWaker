@@ -6,7 +6,7 @@ members = ["crates/core", "crates/render", "crates/engine", "crates/depth", "cra
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/SardarUsmanNiaz/WallCraft"
+repository = "https://github.com/SardarUsmanNiaz/WallWaker"
 
 [workspace.dependencies]
 lw-core = { path = "crates/core" }

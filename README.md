@@ -13,7 +13,7 @@ Free and open source. No account, no ads, no tracking.
 
 **[Get it](#get-it)** &nbsp;&nbsp; [Moods](#moods) &nbsp;&nbsp; [What it costs to run](#it-stays-out-of-the-way) &nbsp;&nbsp; [How it works](#how-it-works)
 
-[![Tests](https://img.shields.io/github/actions/workflow/status/SardarUsmanNiaz/WallCraft/ci.yml?branch=main&style=flat-square&label=tests&labelColor=0E3F49)](https://github.com/SardarUsmanNiaz/WallCraft/actions)
+[![Tests](https://img.shields.io/github/actions/workflow/status/SardarUsmanNiaz/WallWaker/ci.yml?branch=main&style=flat-square&label=tests&labelColor=0E3F49)](https://github.com/SardarUsmanNiaz/WallWaker/actions)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10_and_11-FF7A45?style=flat-square&labelColor=0E3F49)
 ![Written in Rust](https://img.shields.io/badge/written_in-Rust-FF7A45?style=flat-square&labelColor=0E3F49)
 [![Licence: GPL 3.0](https://img.shields.io/badge/licence-GPL_3.0-FF7A45?style=flat-square&labelColor=0E3F49)](LICENSE)
@@ -143,13 +143,13 @@ Run `bench\run.ps1` to repeat it on your PC. The full tables are in
 > **Wallwaker is brand new and has no download yet.** The first installer is on its way. Until
 > then you can build it yourself. It has been tested on one Windows 11 PC so far, and not yet
 > with several monitors, on Windows 10 or alongside full-screen games. If something breaks,
-> please [open an issue](https://github.com/SardarUsmanNiaz/WallCraft/issues).
+> please [open an issue](https://github.com/SardarUsmanNiaz/WallWaker/issues).
 
 You need Windows 10 or 11, [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 
 ```powershell
-git clone https://github.com/SardarUsmanNiaz/WallCraft.git
-cd WallCraft
+git clone https://github.com/SardarUsmanNiaz/WallWaker.git
+cd WallWaker
 cargo build --profile quick -p lw-engine -p lw-app
 target\quick\lw-app.exe
 ```
