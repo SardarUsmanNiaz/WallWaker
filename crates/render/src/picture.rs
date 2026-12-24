@@ -72,10 +72,10 @@ fn guess_depth(color: &RgbaImage) -> (u32, u32, Vec<u16>) {
     (64, 36, depth)
 }
 
-/// Outdoors, most of the top edge is as far away as anything gets. Indoors it is ceiling.
+/// Whether there is a fair amount of open sky, which has a depth of exactly 0.
 fn shows_sky(w: u32, h: u32, depth: &[u16]) -> bool {
     let top = &depth[..(w * (h / 10).max(1)) as usize];
-    top.iter().filter(|d| **d < 4_000).count() * 2 > top.len()
+    top.iter().filter(|d| **d == 0).count() * 4 > top.len()
 }
 
 /// Finds a sun, moon or lamp in the upper part of the picture for light rays to come from.
@@ -168,7 +168,7 @@ mod tests {
 
     #[test]
     fn sky_is_only_seen_outdoors() {
-        let ramp = |top: u16| (0..50).flat_map(|y| vec![top + y * 600; 80]).collect::<Vec<u16>>();
+        let ramp = |top: u16| (0..50).flat_map(|y| vec![top + y / 6 * 600; 80]).collect::<Vec<u16>>();
         assert!(shows_sky(80, 50, &ramp(0)));
         assert!(!shows_sky(80, 50, &ramp(20_000)));
     }

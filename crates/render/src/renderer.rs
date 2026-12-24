@@ -423,6 +423,9 @@ impl Worker {
                     *stage = None; // Made to measure.
                 }
                 let mut result = slot.surface.resize(&self.gpu, size);
+                if result.is_err() {
+                    result = Surface::new(&self.gpu, slot.surface.kind, size).map(|surface| slot.surface = surface);
+                }
                 if result.is_ok() && slot.live.is_some() && slot.surface.target().is_some() {
                     result = self.frame(id);
                 }

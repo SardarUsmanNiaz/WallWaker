@@ -82,9 +82,6 @@ float luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 // Brightness, saturation, warmth, vignette, then a soft shoulder and a dither.
 float4 finish(float3 c, float2 uv, float2 pixel)
 {
-    // A sun or a lamp is far brighter than white. Let it stay lit when the scene is darkened.
-    float hot = smoothstep(0.8, 1.0, max(c.r, max(c.g, c.b)));
-    c *= 1 + hot * saturate(0.5 - brightness) * 7;
     c *= exp2((brightness - 0.5) * 3.2);
     c = max(0, lerp(luma(c).xxx, c, saturation * 2));
     float w = (warmth - 0.5) * 2;

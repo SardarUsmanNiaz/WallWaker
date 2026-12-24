@@ -1,8 +1,12 @@
-//! Draws real frames without a window. Needs a GPU or Windows' software renderer.
+//! Draws real frames, mostly without a window. Needs a GPU or Windows' software renderer.
 use image::{Delay, Frame, Rgba, RgbaImage, codecs::gif::GifEncoder};
 use lw_core::effects::Effects;
 use lw_render::{Content, Renderer, Target};
 use std::{fs, path::PathBuf, time::Duration};
+use windows::{
+    Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_POPUP},
+    core::w,
+};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("lw-render-{name}-{}", std::process::id()));
@@ -111,5 +115,28 @@ fn a_clip_can_be_played_back() {
     let stopped = dir.join("b.mp4");
     assert!(lw_render::clip::record(picture(file).unwrap(), (320, 180), 2, &stopped, |done| done < 0.3).is_err());
     assert!(!stopped.exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_window_keeps_drawing_when_it_is_resized() {
+    let dir = folder("window");
+    let file = dir.join("a.png");
+    RgbaImage::from_pixel(640, 360, Rgba([200, 30, 30, 255])).save(&file).unwrap();
+    // Never shown, but as real as any other to Direct3D.
+    let window = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 320, 180, None, None, None, None).unwrap() };
+    let renderer = Renderer::start().unwrap();
+    renderer.add(1, Target::Behind(window.0 as isize), (320, 180));
+    renderer.show(1, picture(file));
+    renderer.capture(1, None, None).unwrap();
+    for size in [(900, 500), (200, 120), (640, 360)] {
+        let before = renderer.frames(1);
+        renderer.resize(1, size);
+        renderer.capture(1, None, None).unwrap(); // Answered in order, so the resize is done.
+        assert_eq!(renderer.error(1), None);
+        assert!(renderer.frames(1) > before, "nothing was drawn at {size:?}");
+    }
+    drop(renderer);
+    unsafe { DestroyWindow(window).unwrap() };
     fs::remove_dir_all(dir).unwrap();
 }

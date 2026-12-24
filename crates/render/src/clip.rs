@@ -36,7 +36,8 @@ fn draw(content: Content, size: (u32, u32), seconds: usize, target: &Path, progr
         let (.., mut rgb) = shot(i as i64, i)?;
         if i + SEAM > frames {
             let (.., before) = shot(i as i64 - frames as i64, i)?;
-            let part = ((i + SEAM - frames) * 256 / SEAM) as i32;
+            // Done a little early, so the encoder has settled by the time it starts over.
+            let part = ((i + SEAM - frames) * 256 / (SEAM - 5)).min(256) as i32;
             for (now, then) in rgb.iter_mut().zip(before) {
                 *now = (*now as i32 + (then as i32 - *now as i32) * part / 256) as u8;
             }

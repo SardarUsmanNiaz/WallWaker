@@ -36,10 +36,21 @@ impl Writer {
             };
             let out = kind(MFVideoFormat_H264)?;
             out.SetUINT32(&MF_MT_AVG_BITRATE, (w * h * bits).clamp(1_500_000, 40_000_000))?;
+            // Say which colours these are. Players guess otherwise, and not all guess the same.
+            out.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+            out.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
+            out.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
+            out.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
             let stream = sink.AddStream(&out)?;
             let input = kind(MFVideoFormat_RGB32)?;
             input.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4)?; // Positive: top row first.
-            sink.SetInputMediaType(stream, &input, None)?;
+            // Aim for even quality instead of a fixed rate, or the first frames come out coarse.
+            let mut how = None;
+            MFCreateAttributes(&mut how, 2)?;
+            let how = how.unwrap();
+            how.SetUINT32(&CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality.0 as u32)?;
+            how.SetUINT32(&CODECAPI_AVEncCommonQuality, 86)?;
+            sink.SetInputMediaType(stream, &input, &how).or_else(|_| sink.SetInputMediaType(stream, &input, None))?;
             sink.BeginWriting()?;
             Ok(Self { sink, stream })
         }

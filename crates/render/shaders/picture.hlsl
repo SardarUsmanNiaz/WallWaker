@@ -53,10 +53,10 @@ float2 find_behind(float2 uv, float2 cam, out float depth)
     return p;
 }
 
-// 1 in open sky, fading to 0 before anything that stands in front of it.
+// 1 in open sky, which has depth 0, fading to 0 before anything that stands in front of it.
 float open_sky(float2 p)
 {
-    return smoothstep(0.09, 0.02, depth_at(p)) * smoothstep(0.17, 0.03, depth_map.SampleLevel(smp, p, 4)) * smoothstep(0.75, 0.5, p.y);
+    return smoothstep(0.02, 0.0, depth_at(p)) * smoothstep(0.03, 0.002, depth_map.SampleLevel(smp, p, 4));
 }
 
 // Clouds drift by pushing the sky along twice, half a turn apart, and always showing mostly
@@ -319,6 +319,9 @@ float4 ps_main(Pixel px) : SV_Target
             depth = lerp(depth, back, gap);
         }
     }
+    // A sun or a lamp is far brighter than white. Let it stay lit when the scene is darkened.
+    float hot = smoothstep(0.66, 1.0, max(c.r, max(c.g, c.b)));
+    c *= 1 + hot * hot * hot * saturate(0.5 - brightness) * 5;
     float far = 1 - depth;
 
     [branch] if (glow > 0)
@@ -352,8 +355,9 @@ float4 ps_main(Pixel px) : SV_Target
     {
         float2 from = ((sun - 0.5) / (uv_scale * zoom) + 0.5) * float2(aspect, 1);
         float2 d = p - from;
-        float angle = atan2(d.y, d.x), dist = length(d);
-        float beams = noise(float2(angle * 9 + 3, time * 0.09)) * noise(float2(angle * 23 - 5, 7 - time * 0.13));
+        float dist = max(length(d), 1e-4);
+        float2 way = d / dist; // Going round a circle in the noise, so there is no seam where it closes.
+        float beams = noise(way * 9 + float2(3, time * 0.09)) * noise(way * 23 + float2(-5, 7 - time * 0.13));
         beams = smoothstep(0.08, 0.75, beams) * smoothstep(1.7, 0.1, dist) * smoothstep(0.0, 0.22, dist);
         float halo = exp(-dist * 4.2) * 0.35;
         float3 light = tint * (beams * 0.42 + halo) * rays * (0.25 + 0.75 * far) * (1 + 1.4 * audio.x);

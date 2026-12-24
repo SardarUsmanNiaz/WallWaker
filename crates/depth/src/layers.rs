@@ -3,7 +3,7 @@
 //! second layer shows through the gaps instead of a smear.
 use crate::DepthImage;
 use image::{ImageBuffer, Luma, RgbImage, RgbaImage, imageops::FilterType};
-use std::ops::Range;
+use std::{collections::VecDeque, ops::Range};
 
 /// Longest side of both layers. Edges need more detail than the depth estimate has.
 const LONGEST: u32 = 1280;
@@ -13,7 +13,7 @@ const REACH: f32 = 0.045;
 const CLIFF: f32 = 0.07;
 
 pub struct Layers {
-    /// White is near, black is far, with crisp edges.
+    /// White is near, black is far, with crisp edges. Exactly 0 means open sky.
     pub depth: DepthImage,
     /// The picture with near things painted out around their edges. Alpha is its depth.
     pub behind: RgbaImage,
@@ -108,6 +108,7 @@ pub fn split(picture: &RgbImage, depth: &DepthImage) -> Layers {
     // Edge pixels are a mix of both sides. They look right when they move with the near side.
     let sharp = sharp.highest(1).softened();
     let behind = paint_out(&color, &sharp);
+    let sharp = mark_sky(&color, sharp);
     let to_u16 = |v: f32| (v.clamp(0.0, 1.0) * 65535.0) as u16;
     Layers { depth: ImageBuffer::from_fn(w, h, |x, y| Luma([to_u16(sharp.at(x as usize, y as usize))])), behind }
 }
@@ -170,6 +171,42 @@ fn sharpen(color: &RgbImage, rough: &Plane, coarse: f32) -> Plane {
         }
     });
     sharp
+}
+
+/// The depth given to the farthest thing that isn't sky.
+const HORIZON: f32 = 0.04;
+
+/// Tells sky from distant hills, which look equally far away. Sky is whatever can be reached
+/// from the top edge without its colour changing suddenly. It gets depth 0, the rest more.
+fn mark_sky(color: &RgbImage, mut depth: Plane) -> Plane {
+    const FAR: f32 = 0.09;
+    /// Largest change from one pixel to the next, and from the sky passed through lately.
+    const STEP: f32 = 7.0;
+    const DRIFT: f32 = 20.0;
+    let (w, h) = (depth.w, depth.h);
+    let calm = image::imageops::blur(color, 0.8); // Grain is not an outline.
+    let pixel = |i: usize| calm.get_pixel((i % w) as u32, (i / w) as u32).0.map(f32::from);
+    let apart = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f32::max);
+    let mut sky = Plane { w, h, v: vec![0.0; w * h] };
+    let mut edge: VecDeque<(usize, [f32; 3])> = (0..w).filter(|i| depth.v[*i] < FAR).map(|i| (i, pixel(i))).collect();
+    edge.iter().for_each(|(i, _)| sky.v[*i] = 1.0);
+    while let Some((i, lately)) = edge.pop_front() {
+        let (x, y, here) = (i % w, i / w, pixel(i));
+        let around = [(x > 0).then(|| i - 1), (x + 1 < w).then_some(i + 1), (y > 0).then(|| i - w), (y + 1 < h).then_some(i + w)];
+        for n in around.into_iter().flatten() {
+            let next = pixel(n);
+            if sky.v[n] == 0.0 && depth.v[n] < FAR && apart(here, next) <= STEP && apart(lately, next) <= DRIFT {
+                sky.v[n] = 1.0;
+                edge.push_back((n, std::array::from_fn(|k| lately[k] + (next[k] - lately[k]) * 0.08)));
+            }
+        }
+    }
+    // Take in stars and birds, then step back a little from every outline.
+    let sky = sky.highest(4).lowest(7);
+    for (d, s) in depth.v.iter_mut().zip(&sky.v) {
+        *d = if *s > 0.5 { 0.0 } else { HORIZON + (1.0 - HORIZON) * *d };
+    }
+    depth
 }
 
 /// Continues the surroundings of every near thing inwards across its edge, as far as the view
@@ -288,6 +325,21 @@ mod tests {
             assert!(p[1] > 130 && p[0] < 70, "red is left at {x}: {p:?}");
             assert!(p[3] < 40, "still near at {x}: {p:?}");
         }
+    }
+
+    #[test]
+    fn distant_hills_are_not_sky() {
+        // Stars above a hill that is just as far away, with a haze that brightens towards it.
+        let hill = |x: u32| 100 + x / 10;
+        let picture = RgbImage::from_fn(640, 360, |x, y| match () {
+            _ if y > hill(x) => Rgb([70, 60, 80]),
+            _ if x % 50 == 7 && y % 40 == 9 => Rgb([255, 255, 255]),
+            _ => Rgb([20, 30, 60 + (y / 2) as u8]),
+        });
+        let layers = split(&picture, &DepthImage::from_fn(160, 90, |_, y| Luma([if y > 70 { 30_000 } else { 0 }])));
+        let d = |x: u32, y: u32| layers.depth.get_pixel(x, y)[0];
+        assert!(d(300, 40) == 0 && d(57, 49) == 0 && d(600, 120) == 0);
+        assert!(d(300, 140) > 2_000 && d(20, 110) > 2_000 && d(300, 350) > 20_000);
     }
 
     #[test]

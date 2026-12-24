@@ -116,9 +116,10 @@ impl Surface {
     /// Changes size in place. The old picture stays up, stretched, until the next one is drawn.
     pub fn resize(&mut self, gpu: &Gpu, size: (u32, u32)) -> Result<()> {
         let size = (size.0.max(1), size.1.max(1));
-        if let Some(Shown { chain, _composition, .. }) = self.shown.take() {
+        if let Some(Shown { chain, back, target, _composition }) = self.shown.take() {
+            // Windows refuses while anything still refers to the old buffers.
+            drop((back, target));
             unsafe {
-                // Every reference to the old buffers has to be gone first.
                 gpu.ctx.ClearState();
                 gpu.ctx.Flush();
                 chain.ResizeBuffers(0, size.0, size.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?;
