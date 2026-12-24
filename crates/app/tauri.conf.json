@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "WallCraft",
+  "productName": "Wallwaker",
   "identifier": "app.lw.desktop",
   "build": {
     "frontendDist": "ui"
@@ -32,6 +32,9 @@
       },
       "nsis": {
         "installMode": "currentUser",
+        "installerIcon": "../../assets/icon.ico",
+        "headerImage": "../../assets/brand/installer-top.bmp",
+        "sidebarImage": "../../assets/brand/installer-side.bmp",
         "installerHooks": "installer.nsh"
       }
     },

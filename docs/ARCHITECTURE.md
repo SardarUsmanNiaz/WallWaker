@@ -1,6 +1,6 @@
 # Architecture
 
-> The display name lives in one constant (`crates/core/src/brand.rs`). Crates and
+> The display name lives in `crates/core/src/brand.rs` and `tauri.conf.json`. Crates and
 > binaries use the neutral prefix `lw` (live wallpaper) so a rename is cheap.
 
 ## What we are building

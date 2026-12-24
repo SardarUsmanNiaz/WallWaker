@@ -1,4 +1,4 @@
-# WallCraft
+# Wallwaker
 
 **Bring any picture to life on your Windows desktop.** Free, open source, no account, no ads, no tracking.
 
@@ -12,7 +12,7 @@ them, clouds drift across the sky, windows glow. There is no editor to learn.
 ![The app: a snowy cabin fills the whole window, with a row of moods along the bottom](docs/images/app.jpg)
 
 > **Early days.** This is a first version, tested on one Windows 11 PC. There is no signed
-> release yet. The name may change.
+> release yet.
 
 ## What it does
 

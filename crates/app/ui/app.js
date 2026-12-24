@@ -700,7 +700,7 @@ if (begun.ok) {
   drawShelf();
   const inUse = state.live?.status.monitors.find((m) => m.wallpaper)?.wallpaper;
   const first = state.wallpapers.find((w) => w.id === inUse) ?? state.wallpapers[0];
-  $("about-app").textContent = `Version ${begun.value.version}. Free and open source, with no ads, accounts or tracking.`;
+  $("about-app").textContent = `${begun.value.name} ${begun.value.version}. Free and open source, with no ads, accounts or tracking.`;
   if (first) await select(first.id);
   else showView();
   showChosen();

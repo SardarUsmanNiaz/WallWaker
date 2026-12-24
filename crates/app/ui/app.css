@@ -91,6 +91,7 @@ progress::-webkit-progress-value { background: var(--glow); border-radius: 2px; 
 /* Title bar --------------------------------------------------------------- */
 
 #top { display: flex; align-items: center; height: 40px; padding-left: 18px; }
+#mark { width: 21px; margin-right: 10px; fill: var(--glow); pointer-events: none; }
 #vitals { color: var(--quiet); font-size: 12.5px; margin-right: 4px; }
 .gap { flex: 1; align-self: stretch; }
 #top .plain { padding-block: 4px; font-size: 12.5px; }
