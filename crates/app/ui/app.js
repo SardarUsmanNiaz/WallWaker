@@ -12,6 +12,7 @@ const el = (tag, props = {}, ...children) => {
 const state = {
   folder: "",
   moods: [],
+  own: [], // moods this person saved
   wallpapers: [],
   trying: null, // a picture from Discover that has not been kept
   current: null,
@@ -33,6 +34,10 @@ let offer = null;
 function toast(text, seconds = 5) {
   offer = null;
   say(text);
+  passes(seconds);
+}
+/** Takes the message away after a while, unless there are downloads to ask about. */
+function passes(seconds) {
   toastTimer = setTimeout(() => (arrived.length ? offerArrived() : ($("toast").hidden = true)), seconds * 1000);
 }
 function say(text) {
@@ -48,13 +53,21 @@ function ask(text, button, action) {
   $("toast-do").textContent = button;
   say(text);
 }
+/** Says what was done, with a moment to take it back. */
+function undoable(text, undo) {
+  ask(text, "Undo", undo);
+  $("toast-no").hidden = true;
+  passes(8);
+}
 for (const id of ["toast-do", "toast-no"]) {
   $(id).onclick = () => {
     const action = offer;
+    const passing = $("toast-no").hidden;
     offer = null;
     $("toast").hidden = true;
-    arrived = [];
+    if (!passing) arrived = [];
     if (id === "toast-do") action();
+    if (passing && arrived.length) offerArrived();
   };
 }
 
@@ -97,7 +110,7 @@ function openPop(id) {
     pop.hidden = pop.id !== id;
     $(`${pop.id}-toggle`).setAttribute("aria-expanded", pop.id === id);
   }
-  if (id) $(id).querySelector("select, button").focus();
+  if (id) $(id).querySelector("select, input, button").focus();
   return closed;
 }
 
@@ -226,25 +239,32 @@ function showApplied() {
 /* Looks: moods and sliders ------------------------------------------------ */
 
 const DIALS = [
-  [["rain", "Rain"], ["glass", "Rain on glass"], ["lightning", "Lightning"], ["snow", "Snow"], ["fog", "Fog"], ["wind", "Moving clouds"]],
-  [["glow", "Glowing lights"], ["rays", "Light rays"], ["cursor_light", "Mouse light"], ["motes", "Fireflies"], ["embers", "Embers"], ["petals", "Falling petals"]],
-  [["tint", "Light colour"], ["parallax", "Mouse depth"], ["drift", "Slow drift"], ["speed", "Speed"], ["music", "Follow music"]],
-  [["brightness", "Brightness"], ["saturation", "Colour"], ["warmth", "Warmth"], ["vignette", "Dark edges"], ["daylight", "Time of day"]],
+  ["Weather", [["rain", "Rain"], ["glass", "Rain on glass"], ["lightning", "Lightning"], ["snow", "Snow"], ["fog", "Fog"], ["wind", "Moving clouds"]]],
+  ["Sky and light", [["aurora", "Northern lights"], ["stars", "Shooting stars"], ["fireworks", "Fireworks"], ["rays", "Light rays"], ["glow", "Glowing lights"], ["cursor_light", "Mouse light"]]],
+  ["In the air", [["motes", "Fireflies"], ["embers", "Embers"], ["petals", "Falling petals"], ["bubbles", "Bubbles"], ["caustics", "Water light"], ["ripples", "Ripples"]]],
+  ["Colour", [["brightness", "Brightness"], ["contrast", "Contrast"], ["saturation", "Colour"], ["warmth", "Warmth"], ["hue", "Colour shift"], ["daylight", "Time of day"]]],
+  ["Finish", [["wash", "Colour wash"], ["tint", "Light colour"], ["soften", "Blurred distance"], ["vignette", "Dark edges"], ["grain", "Film grain"], ["tape", "Old tape"]]],
+  ["Movement", [["parallax", "Mouse depth"], ["drift", "Slow drift"], ["speed", "Speed"], ["music", "Follow music"], ["pixels", "Pixel art"]]],
 ];
 const HINTS = {
   daylight: "Follows the clock: warm mornings and evenings, dim nights",
-  tint: "The colour of rays, fireflies, embers and petals",
+  tint: "The colour of rays, fireflies, embers, petals and the colour wash",
+  wash: "Paints the whole picture in shades of the light colour",
+  hue: "Turns every colour into another one",
+  aurora: "Shows in the sky, or in whatever is furthest away",
+  stars: "Best on dark pictures",
+  soften: "Blurs what is far away and keeps near things sharp",
+  ripples: "Bends the picture like water, or like hot air",
   wind: "Moves the sky, in pictures that have one",
   music: "Moves with whatever this PC is playing",
 };
-const SCENE_DIALS = new Set(["speed", "music", "brightness", "saturation", "warmth", "vignette", "daylight"]);
-const tinted = (w) => w.id === "scene-silk"; // The one scene drawn in a colour of your choice.
+const SCENE_DIALS = new Set(["speed", "music", "brightness", "contrast", "saturation", "warmth", "hue", "wash", "tint", "vignette", "grain", "daylight"]);
 const toHex = (tint) => "#" + tint.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
 const fromHex = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 const dials = new Map();
-for (const group of DIALS) {
-  const box = el("div");
+for (const [title, group] of DIALS) {
+  const box = el("div", {}, el("h2", { textContent: title }));
   for (const [key, name] of group) {
     const input = el("input", key === "tint" ? { type: "color" } : { type: "range", min: 0, max: 1, step: 0.01 });
     const row = el("label", { className: "dial", title: HINTS[key] ?? "" }, name, input);
@@ -259,7 +279,7 @@ for (const group of DIALS) {
 
 function showDials(w) {
   for (const [key, { input, row }] of dials) {
-    row.hidden = w.kind === "scene" && !SCENE_DIALS.has(key) && !(key === "tint" && tinted(w));
+    row.hidden = w.kind === "scene" && !SCENE_DIALS.has(key);
     input.value = key === "tint" ? toHex(w.effects.tint) : w.effects[key];
     if (key !== "tint") input.style.setProperty("--at", `${w.effects[key] * 100}%`);
   }
@@ -267,15 +287,16 @@ function showDials(w) {
 
 const sameLook = (a, b) =>
   Object.keys(a).every((k) => (k === "tint" ? a.tint.every((v, i) => Math.abs(v - b.tint[i]) < 0.01) : Math.abs(a[k] - b[k]) < 0.005));
-const NEUTRAL = new Set(["brightness", "saturation", "warmth", "speed"]);
+const NEUTRAL = new Set(["brightness", "contrast", "saturation", "warmth", "hue", "speed"]);
 const off = () => Object.fromEntries(Object.entries(state.moods[0].effects).map(([k, v]) => [k, k === "tint" ? v : NEUTRAL.has(k) ? 0.5 : 0]));
-const moodEffects = (id) => (id === "off" ? off() : state.moods.find((m) => m.id === id).effects);
+const moodEffects = (id) => (id === "off" ? off() : [...state.own, ...state.moods].find((m) => m.id === id).effects);
 
 function showLooks(w) {
   $("tab-moods").hidden = w.kind === "scene"; // Scenes are drawn from scratch and come with their own.
   if (w.kind === "scene" && state.tab === "moods") openTab("library");
+  else if (state.tab === "adjust") openTab("adjust"); // Scenes have fewer buttons.
   $("moods").replaceChildren(
-    ...[{ id: "off", name: "Original", effects: off() }, ...state.moods].map((mood) => {
+    ...[{ id: "off", name: "Original", effects: off() }, ...state.own, ...state.moods].map((mood) => {
       const button = el("button", { type: "button", className: "tile" }, el("span", { className: "frame" }), el("span", { className: "name", textContent: mood.name }));
       button.setAttribute("role", "radio");
       button.dataset.mood = mood.id;
@@ -294,7 +315,51 @@ function markMood(w) {
   for (const button of $("moods").children) {
     button.setAttribute("aria-checked", sameLook({ ...moodEffects(button.dataset.mood), ...habits(w) }, w.effects));
   }
+  $("own-remove").hidden = state.tab !== "moods" || !chosenOwn();
 }
+const chosenMood = () => $("moods").querySelector("[aria-checked=true]")?.dataset.mood;
+const chosenOwn = () => state.own.find((m) => m.id === chosenMood());
+
+/* Moods of your own */
+
+function showOwn(moods) {
+  state.own = moods;
+  showLooks(current());
+  drawMoods(current());
+}
+$("own-toggle").onclick = () => openPop($("own").hidden ? "own" : null);
+$("own").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $("own-name").value.trim();
+  const saved = name && (await attempt("save_mood", { name, effects: current().effects }));
+  if (!saved?.ok) return;
+  $("own-name").value = "";
+  openPop(null);
+  showOwn(saved.value);
+  toast(`Saved “${name}”. You'll find it under Moods.`);
+};
+$("own-remove").onclick = async () => {
+  const { id, name, effects } = chosenOwn();
+  const left = await attempt("remove_mood", { id });
+  if (!left.ok) return;
+  showOwn(left.value);
+  undoable(`Deleted the mood “${name}”. Pictures that use it keep their look.`, async () => {
+    const back = await attempt("save_mood", { name, effects });
+    if (back.ok) showOwn(back.value);
+  });
+};
+$("surprise").onclick = () => {
+  const others = [...state.own, ...state.moods].filter((m) => m.id !== chosenMood());
+  const mood = others[Math.floor(Math.random() * others.length)];
+  change({ ...mood.effects, ...habits(current()) });
+  $("moods").querySelector(`[data-mood="${mood.id}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+};
+$("clear").onclick = () => {
+  const w = current();
+  const before = w.effects;
+  change(off());
+  undoable("Cleared every setting for this wallpaper.", () => change(before, w));
+};
 
 /** Fills each mood button with this very picture in that mood. */
 async function drawMoods(w) {
@@ -315,12 +380,14 @@ async function drawMoods(w) {
 let unsaved = null;
 let saveTimer;
 let tweaking = false;
-function change(changes) {
-  const w = current();
+function change(changes, w = current()) {
   if (!w) return;
+  if (unsaved && unsaved !== w) flushEffects();
   w.effects = { ...w.effects, ...changes };
-  showDials(w);
-  markMood(w);
+  if (w === current()) {
+    showDials(w);
+    markMood(w);
+  }
   unsaved = w;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushEffects, 1200);
@@ -458,8 +525,11 @@ function openTab(name) {
     $(`tab-${tab}`).setAttribute("aria-selected", tab === name);
     $(`tab-${tab}`).tabIndex = tab === name ? 0 : -1;
   }
-  $("tools").hidden = !SHELVES.has(name);
-  for (const tool of $("tools").querySelectorAll("[data-for]")) tool.hidden = tool.dataset.for !== name;
+  const scene = current()?.kind === "scene"; // Moods are for pictures and videos.
+  for (const tool of $("tools").querySelectorAll("[data-for]")) {
+    tool.hidden = !tool.dataset.for.split(" ").includes(name) || (scene && tool.dataset.for.startsWith("moods"));
+  }
+  $("own-remove").hidden = name !== "moods" || !chosenOwn();
   $(name).querySelector("[aria-checked=true], [aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "center" });
   if (!SHELVES.has(name)) showAll(false);
   if (name === "discover" && !discover.page) browse();
@@ -914,7 +984,7 @@ openTab("library");
 stir();
 const begun = await attempt("start");
 if (begun.ok) {
-  Object.assign(state, { folder: begun.value.folder, moods: begun.value.moods, wallpapers: begun.value.wallpapers, depth: begun.value.depth });
+  Object.assign(state, { folder: begun.value.folder, moods: begun.value.moods, own: begun.value.own_moods, wallpapers: begun.value.wallpapers, depth: begun.value.depth });
   await readEngine();
   drawShelf();
   const inUse = state.live?.status.monitors.find((m) => m.wallpaper)?.wallpaper;

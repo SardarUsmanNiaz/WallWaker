@@ -12,9 +12,10 @@ mod web;
 use lw_core::{
     brand,
     config::{Config, Settings},
-    effects::{Effects, Mood, moods},
+    effects::Effects,
     ipc::{Request, Status},
     library::{Library, Wallpaper, now},
+    moods::{self, Mood},
     paths,
 };
 use serde::Serialize;
@@ -43,6 +44,7 @@ struct Start {
     version: &'static str,
     folder: String,
     moods: Vec<Mood>,
+    own_moods: Vec<Mood>,
     wallpapers: Vec<Wallpaper>,
     depth: depth::ModelState,
 }
@@ -79,7 +81,8 @@ fn start(app: State<App>) -> Answer<Start> {
         name: brand::NAME,
         version: env!("CARGO_PKG_VERSION"),
         folder: paths::library_dir().to_string_lossy().into_owned(),
-        moods: moods(),
+        moods: moods::moods(),
+        own_moods: moods::own(),
         wallpapers: app.library.list(),
         depth: depth::model_state(),
     })
@@ -205,6 +208,17 @@ fn save_effects(app: State<App>, id: String, effects: Effects) -> Answer<Wallpap
     w.effects = effects.sanitized();
     import::thumbnail(&app.library, &app.stage, &mut w)?;
     app.library.update(&id, |now| (now.effects, now.thumbnail) = (w.effects, w.thumbnail)).map_err(say)
+}
+
+/// Keeps a look under a name, to use on any picture. Returns all of the person's own moods.
+#[tauri::command(async)]
+fn save_mood(name: String, effects: Effects) -> Answer<Vec<Mood>> {
+    moods::save_own(&name, effects).map_err(|e| format!("Could not save the mood: {e}"))
+}
+
+#[tauri::command(async)]
+fn remove_mood(id: String) -> Answer<Vec<Mood>> {
+    moods::remove_own(&id).map_err(|e| format!("Could not delete the mood: {e}"))
 }
 
 /// The wallpaper as it would look with other effects, as a small JPEG.
@@ -333,7 +347,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             start, wallpapers, import_files, edit, tweak, save_effects, mood_preview, remove, apply, live, settings, set_settings,
             set_paused, download_depth_model, stage_show, stage_hide, edge_color, save_clip, stop_clip,
-            discover, try_out, keep, open_page, open_site
+            discover, try_out, keep, open_page, open_site, save_mood, remove_mood
         ])
         .setup(|app| {
             let library = paths::library_dir();

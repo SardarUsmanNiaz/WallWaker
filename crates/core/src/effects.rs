@@ -33,13 +33,36 @@ pub struct Effects {
     /// How strongly everything reacts to what is playing.
     pub music: f32,
     pub vignette: f32,
-    /// Neutral at 0.5 for these three.
+    /// Northern lights, in the sky or whatever is furthest away.
+    pub aurora: f32,
+    /// Stars, and now and then one that falls.
+    pub stars: f32,
+    pub fireworks: f32,
+    pub bubbles: f32,
+    /// Bends the picture like water, or like hot air.
+    pub ripples: f32,
+    /// The net of light that waves throw on whatever is under water.
+    pub caustics: f32,
+    /// Blurs what is far away.
+    pub soften: f32,
+    /// Film grain.
+    pub grain: f32,
+    /// Lines, wobble and stray colour, like an old video tape.
+    pub tape: f32,
+    /// Draws everything in large blocks and few colours.
+    pub pixels: f32,
+    /// Paints everything in shades of `tint`, with shadows a little further round the wheel.
+    pub wash: f32,
+    /// Neutral at 0.5 for these five.
     pub brightness: f32,
+    pub contrast: f32,
     pub saturation: f32,
     pub warmth: f32,
+    /// Turns every colour round the colour wheel.
+    pub hue: f32,
     /// 0.5 is normal speed.
     pub speed: f32,
-    /// Colour of light and motes, sRGB.
+    /// Colour of light, motes and `wash`, sRGB.
     pub tint: [f32; 3],
 }
 
@@ -63,9 +86,22 @@ impl Default for Effects {
             daylight: 0.0,
             music: 0.0,
             vignette: 0.0,
+            aurora: 0.0,
+            stars: 0.0,
+            fireworks: 0.0,
+            bubbles: 0.0,
+            ripples: 0.0,
+            caustics: 0.0,
+            soften: 0.0,
+            grain: 0.0,
+            tape: 0.0,
+            pixels: 0.0,
+            wash: 0.0,
             brightness: 0.5,
+            contrast: 0.5,
             saturation: 0.5,
             warmth: 0.5,
+            hue: 0.5,
             speed: 0.5,
             tint: [1.0, 0.82, 0.55],
         }
@@ -74,7 +110,7 @@ impl Default for Effects {
 
 impl Effects {
     /// Every amount, with the value to fall back on.
-    fn amounts(&mut self) -> [(&mut f32, f32); 21] {
+    fn amounts(&mut self) -> [(&mut f32, f32); 34] {
         [
             (&mut self.parallax, 0.0),
             (&mut self.drift, 0.0),
@@ -93,9 +129,22 @@ impl Effects {
             (&mut self.daylight, 0.0),
             (&mut self.music, 0.0),
             (&mut self.vignette, 0.0),
+            (&mut self.aurora, 0.0),
+            (&mut self.stars, 0.0),
+            (&mut self.fireworks, 0.0),
+            (&mut self.bubbles, 0.0),
+            (&mut self.ripples, 0.0),
+            (&mut self.caustics, 0.0),
+            (&mut self.soften, 0.0),
+            (&mut self.grain, 0.0),
+            (&mut self.tape, 0.0),
+            (&mut self.pixels, 0.0),
+            (&mut self.wash, 0.0),
             (&mut self.brightness, 0.5),
+            (&mut self.contrast, 0.5),
             (&mut self.saturation, 0.5),
             (&mut self.warmth, 0.5),
+            (&mut self.hue, 0.5),
             (&mut self.speed, 0.5),
         ]
     }
@@ -152,6 +201,12 @@ impl Effects {
             self.embers,
             self.glow,
             self.wind,
+            self.aurora,
+            self.stars,
+            self.fireworks,
+            self.bubbles,
+            self.ripples,
+            self.caustics,
         ]
         .iter()
         .all(|v| *v <= 0.0)
@@ -160,9 +215,8 @@ impl Effects {
     /// True when the output is just the input, so a video can skip the shader.
     pub fn is_neutral(&self) -> bool {
         self.is_still()
-            && self.vignette <= 0.0
-            && self.daylight <= 0.0
-            && [self.brightness, self.saturation, self.warmth]
+            && [self.vignette, self.daylight, self.soften, self.grain, self.tape, self.pixels, self.wash].iter().all(|v| *v <= 0.0)
+            && [self.brightness, self.contrast, self.saturation, self.warmth, self.hue]
                 .iter()
                 .all(|v| (v - 0.5).abs() < 0.004)
     }
@@ -170,13 +224,6 @@ impl Effects {
     pub fn needs_audio(&self) -> bool {
         self.music > 0.0 && !self.is_still()
     }
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct Mood {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub effects: Effects,
 }
 
 /// How the light of day changes a picture at an hour (0..24): added to brightness, saturation
@@ -202,79 +249,6 @@ pub fn light_at(hour: f32) -> [f32; 3] {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// One-click looks. These are the main way people use effects; sliders come second.
-pub fn moods() -> Vec<Mood> {
-    let base = Effects { parallax: 0.55, drift: 0.45, wind: 0.4, ..Effects::default() };
-    let warm = [1.0, 0.82, 0.55];
-    let cool = [0.72, 0.84, 1.0];
-    let mood = |id, name, effects| Mood { id, name, effects };
-    vec![
-        mood("depth", "Alive", Effects { glow: 0.2, ..base.clone() }),
-        mood("golden", "Golden hour", Effects {
-            rays: 0.65, motes: 0.35, glow: 0.3, warmth: 0.67, brightness: 0.52, vignette: 0.25, tint: warm,
-            ..base.clone()
-        }),
-        mood("rain", "Rainy night", Effects {
-            rain: 0.7, fog: 0.2, glow: 0.8, warmth: 0.37, brightness: 0.35, saturation: 0.48, vignette: 0.35,
-            tint: cool, ..base.clone()
-        }),
-        mood("window", "Rain on glass", Effects {
-            glass: 0.65, rain: 0.2, glow: 0.8, warmth: 0.42, brightness: 0.41, vignette: 0.3, tint: cool,
-            parallax: 0.3, ..base.clone()
-        }),
-        mood("storm", "Storm", Effects {
-            rain: 0.95, lightning: 0.6, fog: 0.4, wind: 0.9, warmth: 0.36, brightness: 0.32, saturation: 0.4,
-            vignette: 0.45, tint: cool, ..base.clone()
-        }),
-        mood("snow", "Snowfall", Effects {
-            snow: 0.65, fog: 0.2, glow: 0.25, warmth: 0.42, tint: [0.92, 0.96, 1.0], ..base.clone()
-        }),
-        mood("mist", "Morning mist", Effects {
-            fog: 0.65, rays: 0.3, saturation: 0.44, tint: [1.0, 0.94, 0.86], ..base.clone()
-        }),
-        mood("blossom", "Cherry blossom", Effects {
-            petals: 0.6, rays: 0.2, glow: 0.35, warmth: 0.53, saturation: 0.54, tint: [1.0, 0.7, 0.8], ..base.clone()
-        }),
-        mood("autumn", "Falling leaves", Effects {
-            petals: 0.5, rays: 0.35, fog: 0.12, warmth: 0.66, saturation: 0.53, vignette: 0.25, tint: [0.95, 0.45, 0.14],
-            ..base.clone()
-        }),
-        mood("embers", "Embers", Effects {
-            embers: 0.65, glow: 0.6, fog: 0.15, warmth: 0.68, brightness: 0.35, vignette: 0.5, tint: [1.0, 0.5, 0.18],
-            ..base.clone()
-        }),
-        mood("fireflies", "Fireflies", Effects {
-            motes: 0.75, cursor_light: 0.35, glow: 0.6, brightness: 0.36, vignette: 0.4,
-            tint: [1.0, 0.86, 0.4], ..base.clone()
-        }),
-        mood("neon", "City lights", Effects {
-            glow: 1.0, rain: 0.25, saturation: 0.64, brightness: 0.35, warmth: 0.44, vignette: 0.4, tint: [0.85, 0.6, 1.0],
-            ..base.clone()
-        }),
-        mood("lantern", "Lantern", Effects {
-            cursor_light: 0.9, glow: 0.5, brightness: 0.29, vignette: 0.5, motes: 0.15, tint: warm, ..base
-        }),
-    ]
-}
-
-/// Picks a mood from the picture's average look, for the instant result after a drop.
-/// `luma` and `saturation` are 0..=1; `warmth` is average red minus average blue.
-pub fn suggest_mood(luma: f32, saturation: f32, warmth: f32) -> &'static str {
-    if luma > 0.62 && saturation < 0.25 {
-        "snow"
-    } else if luma < 0.3 && warmth < 0.0 {
-        "rain"
-    } else if luma < 0.3 {
-        "fireflies"
-    } else if warmth > 0.06 {
-        "golden"
-    } else if saturation < 0.3 {
-        "mist"
-    } else {
-        "depth"
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +263,9 @@ mod tests {
     fn grading_alone_is_still_but_not_neutral() {
         let fx = Effects { warmth: 0.8, ..Effects::default() };
         assert!(fx.is_still() && !fx.is_neutral());
+        for fx in [Effects { hue: 0.7, ..Effects::default() }, Effects { pixels: 0.3, ..Effects::default() }] {
+            assert!(fx.is_still() && !fx.is_neutral());
+        }
     }
 
     #[test]
@@ -322,22 +299,5 @@ mod tests {
     fn unknown_and_missing_fields_are_accepted() {
         let fx: Effects = serde_json::from_str(r#"{"rain":0.5,"future":1}"#).unwrap();
         assert_eq!((fx.rain, fx.brightness), (0.5, 0.5));
-    }
-
-    #[test]
-    fn every_mood_moves_and_every_suggestion_exists() {
-        let moods = moods();
-        for m in &moods {
-            assert!(!m.effects.is_still(), "{} does nothing", m.id);
-            assert_eq!(m.effects, m.effects.clone().sanitized(), "{} is out of range", m.id);
-        }
-        for l in 0..=10 {
-            for s in 0..=10 {
-                for w in -5..=5 {
-                    let id = suggest_mood(l as f32 / 10.0, s as f32 / 10.0, w as f32 / 10.0);
-                    assert!(moods.iter().any(|m| m.id == id), "{id} missing");
-                }
-            }
-        }
     }
 }

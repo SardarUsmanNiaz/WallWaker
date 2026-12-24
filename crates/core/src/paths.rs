@@ -20,6 +20,11 @@ pub fn config_file() -> PathBuf {
     data_dir().join("config.json")
 }
 
+/// Moods someone made themselves.
+pub fn moods_file() -> PathBuf {
+    data_dir().join("moods.json")
+}
+
 pub fn models_dir() -> PathBuf {
     data_dir().join("models")
 }

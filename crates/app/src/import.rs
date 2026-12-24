@@ -1,9 +1,10 @@
 //! Brings files into the library.
 use crate::stage::{Shot, Stage};
 use lw_core::{
-    effects::{Effects, moods, suggest_mood},
+    effects::Effects,
     fsutil::write_atomic,
     library::{Kind, Library, Wallpaper, now},
+    moods,
 };
 use std::{
     fs,
@@ -139,8 +140,7 @@ fn suggest(picture: &Path) -> Result<Effects, String> {
         saturation += if max > 0.0 { (max - min) / max * 255.0 } else { 0.0 };
         warmth += r - b;
     }
-    let id = suggest_mood(luma / n, saturation / n, warmth / n);
-    Ok(moods().into_iter().find(|m| m.id == id).map(|m| m.effects).unwrap_or_default())
+    Ok(moods::effects_of(moods::suggest(luma / n, saturation / n, warmth / n)))
 }
 
 /// Photographs the wallpaper as it really looks, effects and all.
@@ -193,7 +193,7 @@ pub fn add_starters(library: &Library) -> Result<(), String> {
         starter!("golden-valley", "Golden valley", "golden"),
         starter!("winter-cabin", "Winter cabin", "snow"),
     ] {
-        let effects = moods().into_iter().find(|m| m.id == mood).map(|m| m.effects).unwrap_or_default();
+        let effects = moods::effects_of(mood);
         let mut w = blank(id, title, Kind::Picture, "image.jpg", effects);
         w.depth = Some("depth.png".into());
         let dir = library.dir(id).map_err(say)?;

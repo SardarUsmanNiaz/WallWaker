@@ -1,6 +1,6 @@
 //! Renders one frame to a PNG without touching the screen.
 //! shot <picture | video | scene:name> <mood | none> <out.png> [WxH] [seconds] [depth.png] [mouse_x,mouse_y] [behind.png]
-use lw_core::effects::{Effects, moods};
+use lw_core::moods::effects_of;
 use lw_render::{Content, Renderer, Target};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -13,7 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let depth = arg(5).map(Into::into);
     let mouse = arg(6).and_then(|s| pair(s, ',')).map(|(x, y)| [x.parse().unwrap(), y.parse().unwrap()]);
     let behind = arg(7).map(Into::into);
-    let effects = moods().into_iter().find(|m| m.id == mood).map_or(Effects::default(), |m| m.effects);
+    let effects = effects_of(mood);
     let content = match source.strip_prefix("scene:") {
         Some(name) => Content::Scene { name: name.into(), effects },
         None if source.ends_with(".mp4") || source.ends_with(".webm") || source.ends_with(".avi") => Content::Video { path: source.into(), effects },

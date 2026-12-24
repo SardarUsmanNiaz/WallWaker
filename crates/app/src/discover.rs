@@ -2,7 +2,7 @@
 //!
 //! The pictures belong to the people who made them, so every one keeps a link to its page.
 use crate::web;
-use lw_core::effects::{Effects, moods};
+use lw_core::{effects::Effects, moods};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::PathBuf, time::Duration};
 
@@ -191,7 +191,7 @@ fn weather(tags: &[Tag]) -> Effects {
     ];
     let shows = |sign: &str| tags.iter().any(|t| t.name.eq_ignore_ascii_case(sign));
     let mood = SIGNS.iter().find(|(sign, _)| shows(sign)).map_or("depth", |(_, mood)| mood);
-    let mut effects = moods().into_iter().find(|m| m.id == mood).map(|m| m.effects).unwrap_or_default();
+    let mut effects = moods::effects_of(mood);
     let plain = Effects::default();
     (effects.brightness, effects.saturation, effects.warmth) = (plain.brightness, plain.saturation, plain.warmth);
     (effects.vignette, effects.fog, effects.rays) = (plain.vignette, plain.fog, plain.rays);

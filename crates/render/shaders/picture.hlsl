@@ -287,6 +287,147 @@ float3 glass_drops(float2 p)
     return sum;
 }
 
+// Where the sky is, or failing that, whatever is furthest away near the top.
+float overhead(float depth, float y)
+{
+    return smoothstep(0.14, 0.02, depth) * smoothstep(0.85, 0.3, y);
+}
+
+// Curtains of light: a wavy lower edge, bright just above it, fading upwards in tall streaks.
+float3 northern_lights(float2 p)
+{
+    float3 sum = 0;
+    [unroll] for (int i = 0; i < 3; i++)
+    {
+        float x = p.x * (0.8 + 0.25 * i) + i * 5.7;
+        float bend = noise(float2(x * 1.3 + time * 0.045, i * 3.1 + time * 0.03));
+        float edge = 0.2 + 0.13 * i + 0.24 * (bend - 0.5) + 0.05 * sin(x * 2.6 + time * 0.11);
+        float up = edge - p.y;
+        float body = up > 0 ? exp(-up * (5.5 + 1.5 * i)) : exp(up * 42);
+        float along = x * 3 + bend * 7;
+        float streaks = 0.4 + 0.9 * noise(float2(along * 5, time * 0.22 + i)) * noise(float2(along * 1.7, i * 9 - time * 0.1)) * 2;
+        float strength = smoothstep(0.15, 0.75, noise(float2(x * 0.9 - time * 0.06, time * 0.05 + i * 4)));
+        float3 low = lerp(float3(0.06, 0.95, 0.42), tint, 0.25), high = lerp(float3(0.42, 0.14, 0.95), tint, 0.15);
+        sum += lerp(low, high, saturate(up * 3.2)) * body * streaks * strength;
+    }
+    return sum * (0.8 + 1.2 * audio.x);
+}
+
+// Twinkling points, and every few seconds one that falls.
+float3 night_stars(float2 p)
+{
+    float3 sum = 0;
+    [unroll] for (int i = 0; i < 2; i++)
+    {
+        float2 q = p * (i == 0 ? 27 : 46) + i * 17.3;
+        float2 cell = floor(q);
+        float2 r = hash2(cell + i * 5.1);
+        float d = length(frac(q) - 0.5 - (r - 0.5) * 0.7);
+        float size = lerp(0.028, 0.07, r.x * r.x * r.x);
+        float twinkle = 0.55 + 0.45 * sin(time * (0.7 + 2 * r.y) + r.x * 60);
+        sum += lerp(float3(0.75, 0.85, 1), float3(1, 0.88, 0.72), r.y) * size * size / (d * d + size * size * 0.2) * smoothstep(0.35, 0.1, d)
+             * twinkle * step(hash(cell + 7.7 + i), 0.10 + stars * 0.3) * 0.8;
+    }
+    [unroll] for (int j = 0; j < 3; j++)
+    {
+        float every = 4.6 + j * 1.9, t = time / every + j * 0.37, turn = floor(t);
+        float2 r = hash2(float2(turn, j * 31 + 3));
+        float x = frac(t) * every / lerp(0.7, 1.15, r.x); // 0..1 while it falls
+        if (x > 1.25 || hash1(turn * 3.7 + j) > 0.25 + stars * 0.75)
+            continue;
+        float2 dir = normalize(float2(r.y > 0.5 ? 1 : -1, lerp(0.32, 0.6, r.x)));
+        float2 from = float2(lerp(0.15, 0.85, hash1(turn * 1.3 + j * 7)) * res.x / res.y, lerp(0.02, 0.2, r.y)) - dir * 0.18;
+        float2 d = p - from - dir * x * 0.62;
+        float behind = -dot(d, dir), aside = abs(dot(d, float2(-dir.y, dir.x)));
+        float tail = smoothstep(0.24, 0, behind) * smoothstep(-0.004, 0.003, behind);
+        float line_width = lerp(0.0022, 0.0006, saturate(behind / 0.24));
+        sum += float3(0.85, 0.93, 1) * (tail * tail * smoothstep(line_width * 1.8, 0, aside) * 1.6 + 0.00002 / (dot(d, d) + 0.00001))
+             * smoothstep(0, 0.12, x) * smoothstep(1.2, 0.75, x);
+    }
+    return sum;
+}
+
+// rgb: the sparks. The light they throw on everything else goes to `lit`.
+float3 firework_bursts(float2 p, out float3 lit)
+{
+    float3 sum = 0;
+    lit = 0;
+    int shells = 2 + (int)round(fireworks * 3);
+    [loop] for (int i = 0; i < shells; i++)
+    {
+        float every = 3.4 + 0.45 * i, t = time / every + i * 0.27, turn = floor(t);
+        float2 r = hash2(float2(turn * 1.7 + i * 13, i * 5 + 1));
+        float x = frac(t) * every; // seconds since it went up
+        float2 centre = float2(lerp(0.12, 0.88, r.x) * res.x / res.y, lerp(0.14, 0.4, r.y));
+        float3 colour = 0.5 + 0.5 * cos(6.283 * (hash1(turn + i * 9) + float3(0, 0.33, 0.67)));
+        colour = lerp(colour * colour, tint, 0.15);
+        const float RISE = 0.75;
+        if (x < RISE)
+        {
+            float k = x / RISE;
+            float2 d = p - float2(centre.x + 0.01 * sin(k * 9 + i), lerp(centre.y + 0.42, centre.y, 1 - (1 - k) * (1 - k)));
+            sum += float3(1, 0.75, 0.4) * smoothstep(0.004, 0, abs(d.x)) * smoothstep(0.07, 0, d.y) * step(0, d.y) * (1 - k) * 1.5;
+            continue;
+        }
+        float age = (x - RISE) / 2.3;
+        if (age > 1)
+            continue;
+        float size = lerp(0.17, 0.3, hash1(turn * 2.3 + i)) * (1 - exp(-age * 5.5));
+        float2 d = p - centre - float2(0, 0.13 * age * age);
+        float fade = (1 - age) * (1 - age);
+        [unroll] for (int ring = 0; ring < 3; ring++)
+        {
+            float count = 34 - ring * 9;
+            float a = atan2(d.y, d.x) / 6.283 + 0.5, sector = floor(a * count);
+            float2 s = hash2(float2(sector + ring * 50, turn + i * 3));
+            float angle = ((sector + 0.5 + (s.x - 0.5) * 0.5) / count - 0.5) * 6.283;
+            float2 dir = float2(cos(angle), sin(angle));
+            float reach = size * (1 - ring * 0.3) * lerp(0.82, 1.05, s.y);
+            float along = dot(d, dir), aside = abs(dot(d, float2(-dir.y, dir.x)));
+            float head = 0.0000085 / (aside * aside + (along - reach) * (along - reach) + 0.000004);
+            float trail = smoothstep(reach - size * 0.45, reach, along) * step(along, reach) * smoothstep(0.0032, 0.0004, aside);
+            float sparkle = age > 0.45 ? 0.3 + 1.4 * step(0.5, hash1(floor(time * 14) + sector * 3 + ring)) : 1;
+            sum += (colour * (trail * 0.9 + head) + head * 0.4) * fade * sparkle;
+        }
+        sum += colour * exp(-dot(d, d) * 90) * exp(-age * 9) * 1.4;
+        lit += colour * exp(-age * 3.2);
+    }
+    return sum * (1 + audio.x);
+}
+
+// The web of light on the bottom of a pool: bright where two moving patterns agree.
+float water_light(float2 q)
+{
+    q += 0.5 * float2(noise(q * 0.7 + time * 0.12), noise(q * 0.7 - time * 0.1 + 9));
+    float a = noise(q + float2(time * 0.22, time * 0.09)), b = noise(q * 1.13 + float2(4.7 - time * 0.17, time * 0.13));
+    float c = noise(q * 2.1 - float2(time * 0.2, 0)), d = noise(q * 2.3 + float2(0, 3.1 + time * 0.21));
+    return pow(saturate(1 - abs(a - b) * 2.2), 5) * (0.35 + 1.1 * c) + 0.5 * pow(saturate(1 - abs(c - d) * 2), 5) * (0.35 + 1.1 * a);
+}
+
+float bubble_layers(float2 p, float depth)
+{
+    float sum = 0;
+    [unroll] for (int i = 0; i < 5; i++)
+    {
+        float n = i / 4.0;
+        float2 q = p * lerp(19, 4.2, n);
+        q.y += time * lerp(1.1, 0.75, n);
+        q.x += 0.25 * sin(time * 0.7 + i * 2.3 + q.y * 0.9) + i * 3.9;
+        float2 cell = floor(q);
+        float2 r = hash2(cell + i * 29.7);
+        if (hash(cell + 4.6 + i) > 0.03 + bubbles * 0.36)
+            continue;
+        float size = lerp(0.07, 0.26, r.y * r.y);
+        float2 d = frac(q) - 0.5 - (r - 0.5) * 0.4 - 0.06 * float2(sin(time * 2 + r.x * 40), 0);
+        d *= 1 + 0.06 * sin(time * 3 + r.y * 30) * float2(1, -1);
+        float far = length(d) / size;
+        float rim = smoothstep(0.55, 0.96, far) * smoothstep(1.04, 0.96, far);
+        float shine = smoothstep(0.32, 0.05, length(d / size + float2(0.36, 0.4))) + 0.4 * smoothstep(0.25, 0.05, length(d / size - float2(0.42, 0.45)));
+        sum += (rim * 0.6 + shine * 0.9 + 0.05 * step(far, 1)) * in_front(lerp(0.12, 1.2, n), depth) * lerp(0.6, 0.9, n);
+    }
+    return sum;
+}
+
 // A distant flash or two, well under three per second, with a soft onset.
 float flash(float t)
 {
@@ -301,11 +442,24 @@ float flash(float t)
 float4 ps_main(Pixel px) : SV_Target
 {
     float aspect = res.x / res.y;
+    float sharp = lod, block = 1;
+    [branch] if (pixels > 0) // Everything below then happens once per block, weather included.
+    {
+        block = max(1, round(res.y / lerp(420, 96, sqrt(pixels))));
+        px.uv = (floor(px.pos.xy / block) + 0.5) * block / res;
+        sharp += log2(block) * 0.75;
+    }
+    [branch] if (tape > 0)
+    {
+        float row = floor(px.uv.y * 240), beat = floor(time * 10);
+        float slip = smoothstep(0.03, 0, abs(frac(px.uv.y + time * 0.07) - 0.5)); // a band that slides down
+        px.uv.x += tape * (0.0009 * (hash(float2(row, beat)) - 0.5) + 0.0012 * sin(px.uv.y * 9 + time * 1.3) + 0.012 * slip * (noise(float2(row * 0.4, beat)) - 0.5));
+    }
     float2 p = float2(px.uv.x * aspect, px.uv.y);
 
     // Zoom in slightly so camera movement never shows the picture's edge.
     float travel = saturate(max(parallax, drift));
-    float zoom = 1 - 0.085 * travel - 0.012 * audio.x;
+    float zoom = 1 - 0.085 * travel - 0.012 * audio.x - 0.02 * max(ripples, tape);
     float2 view = float2(sin(time * 0.23), 0.6 * cos(time * 0.19)) * 0.016 * drift + mouse * float2(0.034, 0.024) * parallax;
     float2 cam = (view + (px.uv - 0.5) * 0.024 * sin(time * 0.13) * drift) * uv_scale; // and slowly in and out
 
@@ -314,20 +468,33 @@ float4 ps_main(Pixel px) : SV_Target
         drops = glass_drops(p);
 
     float2 uv = 0.5 + (px.uv - 0.5) * uv_scale * zoom - drops.xy * 0.035 * uv_scale;
+    [branch] if (ripples > 0)
+    {
+        float2 q = p * float2(5, 8);
+        float2 bend = float2(noise(q + float2(0, time * 0.8)) + 0.5 * noise(q * 2.3 - float2(time * 0.6, time)),
+                             noise(q * 1.1 + float2(5.2, time * 0.7)) + 0.5 * noise(q * 2.1 + float2(time * 0.7, 9 - time * 0.9))) - 0.75;
+        uv += bend * 0.017 * ripples * uv_scale;
+    }
     float depth, hit;
     float2 at = find_surface(uv, cam, depth, hit);
 
     float blur = glass > 0 ? (1 - drops.z) * (1.2 + 2.6 * glass) : 0;
-    float3 c = picture.SampleLevel(smp, at, lod + blur);
+    float3 c = picture.SampleLevel(smp, at, sharp + blur);
     [branch] if (blur > 0.5) // hide mip blockiness with a small rotated kernel
     {
         float2 o = exp2(lod + blur - 0.5) / float2(res * 1.0) * uv_scale;
         c = (c + picture.SampleLevel(smp, at + o * float2(0.9, 0.4), lod + blur) + picture.SampleLevel(smp, at + o * float2(-0.4, 0.9), lod + blur)
                + picture.SampleLevel(smp, at + o * float2(-0.9, -0.4), lod + blur) + picture.SampleLevel(smp, at + o * float2(0.4, -0.9), lod + blur)) / 5;
     }
+    [branch] if (tape > 0) // Colour never lined up on tape.
+    {
+        float2 apart = float2(0.0042 * tape, 0) * uv_scale;
+        c.r = picture.SampleLevel(smp, at + apart, sharp + blur + 0.6).r;
+        c.b = picture.SampleLevel(smp, at - apart, sharp + blur + 0.6).b;
+    }
     float3 ambient = picture.SampleLevel(smp, 0.5, 16);
     [branch] if (wind > 0)
-        c = moving_sky(at, lod + blur, c);
+        c = moving_sky(at, sharp + blur, c);
     [branch] if (has_behind > 0)
     {
         float gap = torn(at, cam, depth, hit);
@@ -335,9 +502,25 @@ float4 ps_main(Pixel px) : SV_Target
         {
             float back;
             float2 there = find_behind(uv, cam, back);
-            c = lerp(c, behind_map.SampleLevel(smp, there, max(lod + blur - behind_step, 0.8)).rgb, gap);
+            c = lerp(c, behind_map.SampleLevel(smp, there, max(sharp + blur - behind_step, 0.8)).rgb, gap);
             depth = lerp(depth, back, gap);
         }
+    }
+    [branch] if (soften > 0)
+    {
+        float wide = soften * smoothstep(0.8, 0.15, depth) * 4.8; // in mips
+        float level = lod + max(wide - 1.6, 0);
+        float4 sum = float4(c, 1) * 0.05;
+        float turn = hash(px.pos.xy) * 0.5;
+        [loop] for (int i = 0; i < 20; i++)
+        {
+            float a = i * 2.39996 + turn;
+            float2 there = at + float2(cos(a), sin(a)) * sqrt((i + 0.5) / 20) * exp2(wide) * 1.1 / res * uv_scale;
+            float3 s = picture.SampleLevel(smp, there, level);
+            // Things nearer than this spot are sharp, so they must not leak into it. Lights grow into soft discs.
+            sum += float4(s, 1) * smoothstep(0.1, 0.02, depth_at(there) - depth) * (1 + 3 * luma(s) * luma(s));
+        }
+        c = lerp(c, sum.rgb / sum.a, smoothstep(0, 0.6, wide));
     }
     float3 around = 1;
     [branch] if (glow > 0 || brightness < 0.5)
@@ -351,6 +534,53 @@ float4 ps_main(Pixel px) : SV_Target
 
     [branch] if (glow > 0)
         c += bloom(at, around) * glow * 1.9;
+
+    [branch] if (aurora > 0 || stars > 0 || fireworks > 0)
+    {
+        // Depth maps draw trees a little too wide. Close to something near, a spot takes the depth
+        // of the neighbours that have its colour, so the rim of sky round a tree is sky again.
+        float clear = depth;
+        [branch] if (depth > 0.01)
+        {
+            float3 here = sqrt(picture.SampleLevel(smp, at, lod + 1).rgb);
+            float2 sum = float2(depth, 1) * 0.03;
+            float nearest = depth;
+            [loop] for (int i = 0; i < 12; i++)
+            {
+                float2 there = at + float2(cos(i * 2.39996), sin(i * 2.39996)) * (0.008 + 0.0018 * i) * float2(res.y / res.x, 1) * uv_scale;
+                float3 gap = here - sqrt(picture.SampleLevel(smp, there, lod + 1).rgb);
+                float d = depth_at(there);
+                nearest = max(nearest, d);
+                sum += float2(d, 1) * exp(-dot(gap, gap) * 1500) * (d < 0.02 ? 3 : 1);
+            }
+            clear = lerp(depth, min(depth, sum.x / sum.y), smoothstep(0.18, 0.3, nearest));
+        }
+        float sky = overhead(clear, px.uv.y);
+        float dark = smoothstep(0.55, 0.08, luma(c)); // Nobody sees these at noon.
+        float2 q = p + view * 0.6;
+        [branch] if (stars > 0 && sky > 0)
+            c += night_stars(q) * sky * dark * stars * 1.6;
+        [branch] if (aurora > 0)
+        {
+            [branch] if (sky > 0)
+                c += northern_lights(q) * sky * aurora * (0.45 + 0.75 * dark);
+            // Snow, water and leaves catch some of it.
+            c += c * lerp(float3(0.1, 0.9, 0.5), tint, 0.25) * aurora * (1 - sky) * (0.35 + 0.3 * noise(float2(p.x * 1.5 - time * 0.08, time * 0.12)));
+        }
+        [branch] if (fireworks > 0)
+        {
+            float3 lit;
+            float3 sparks = firework_bursts(q, lit);
+            c += sparks * smoothstep(0.24, 0.05, clear) * 1.3 + c * lit * 0.55 * fireworks;
+        }
+    }
+
+    [branch] if (caustics > 0)
+    {
+        float2 q = p * float2(6.2, 9.5) * lerp(0.7, 1.6, far) + view * 14;
+        float web = water_light(q) * lerp(1, 0.45, far) * (1 + audio.y);
+        c = c * (1 + web * caustics * 1.5) + tint * web * caustics * (0.02 + 0.25 * luma(ambient));
+    }
 
     [branch] if (cursor_light > 0)
     {
@@ -409,6 +639,29 @@ float4 ps_main(Pixel px) : SV_Target
     [branch] if (motes > 0)
         c += mote_layers(p + view * 4, depth) * 0.55;
 
+    [branch] if (bubbles > 0)
+        c += bubble_layers(p + view * 3, depth) * (0.05 + 1.1 * luma(ambient)) * lerp(1, tint, 0.45);
+
     c *= 1 + 0.22 * audio.x;
-    return finish(c, px.uv, px.pos.xy);
+    [branch] if (tape > 0)
+    {
+        float thick = max(2, round(res.y / 420));
+        c *= 1 - tape * 0.42 * smoothstep(0.35, 0.65, abs(frac(px.pos.y / (thick * 2)) * 2 - 1));
+        float band = smoothstep(0.05, 0, abs(frac(px.uv.y + time * 0.07) - 0.5));
+        float2 crumb = float2(floor(px.pos.x / thick / 5), floor(px.pos.y / thick));
+        c += tape * band * step(0.9, hash(crumb + floor(time * 12) * 3.1)) * 0.22;
+        c = c * (1 + 0.12 * tape) + 0.012 * tape;
+    }
+    float4 done = finish(c, px.uv, px.pos.xy);
+    [branch] if (pixels > 0)
+    {
+        // An ordered 4x4 pattern stands in for the colours in between, as it did on old screens.
+        uint2 cell = uint2(px.pos.xy / block) % 4;
+        uint2 half_cell = cell >> 1, low = cell & 1;
+        float order = (4 * ((low.x ^ low.y) * 2 + low.y) + (half_cell.x ^ half_cell.y) * 2 + half_cell.y + 0.5) / 16;
+        float shades = lerp(26, 7, sqrt(pixels));
+        float3 s = floor(sqrt(done.rgb) * shades + 0.15 + 0.7 * order) / shades;
+        done.rgb = lerp(done.rgb, s * s, saturate(pixels * 5));
+    }
+    return done;
 }

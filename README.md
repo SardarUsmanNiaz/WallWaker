@@ -59,7 +59,8 @@ to your Downloads folder and Wallwaker offers to add it.
 
 ## Moods
 
-One click each. Every part of a mood also has its own slider.
+One click each, 25 in all. Every part of a mood also has its own slider, and a look you like can
+be saved as a mood of your own.
 
 <table>
   <tr>
@@ -72,10 +73,16 @@ One click each. Every part of a mood also has its own slider.
     <td align="center"><img src="docs/images/moods/storm.webp" alt="Heavy rain and wind over a lake"><br>Storm</td>
     <td align="center"><img src="docs/images/moods/blossom.webp" alt="Petals drifting over a valley"><br>Cherry blossom</td>
   </tr>
+  <tr>
+    <td align="center"><img src="docs/images/moods/aurora.webp" alt="Green northern lights in the sky above a moonlit lake"><br>Northern lights</td>
+    <td align="center"><img src="docs/images/moods/fireworks.webp" alt="Fireworks above a snowy cabin"><br>Fireworks</td>
+    <td align="center"><img src="docs/images/moods/vapor.webp" alt="A valley in pink and purple"><br>Vaporwave</td>
+  </tr>
 </table>
 
-There are 13 in all. The others are Alive (just depth and movement), Rainy night, Snowfall,
-Morning mist, Embers, City lights and Lantern.
+The others are Alive (just depth and movement), Sunset, Rainy night, Snowfall, Blizzard, Shooting
+stars, Morning mist, Heatwave, Embers, Lantern, Underwater, Daydream, City lights, Old tape,
+Film noir and Pixel art. Can't choose? Press "Surprise me".
 
 ## The window is the wallpaper
 

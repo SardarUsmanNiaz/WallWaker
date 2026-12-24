@@ -36,9 +36,23 @@ pub struct Constants {
     pub has_behind: f32,
     pub behind_step: f32,
     pub depth_texel: [f32; 2],
+    pub aurora: f32,
+    pub stars: f32,
+    pub fireworks: f32,
+    pub bubbles: f32,
+    pub ripples: f32,
+    pub caustics: f32,
+    pub soften: f32,
+    pub grain: f32,
+    pub tape: f32,
+    pub pixels: f32,
+    pub contrast: f32,
+    pub hue: f32,
+    pub wash: f32,
+    pub unused: [f32; 3],
 }
 
-const _: () = assert!(size_of::<Constants>() == 160);
+const _: () = assert!(size_of::<Constants>() == 224);
 
 fn local_hour() -> f32 {
     let t = unsafe { GetLocalTime() };
@@ -67,6 +81,19 @@ impl Constants {
         self.glow = fx.glow;
         self.wind = fx.wind;
         self.vignette = fx.vignette;
+        self.aurora = fx.aurora;
+        self.stars = fx.stars;
+        self.fireworks = fx.fireworks;
+        self.bubbles = fx.bubbles;
+        self.ripples = fx.ripples;
+        self.caustics = fx.caustics;
+        self.soften = fx.soften;
+        self.grain = fx.grain;
+        self.tape = fx.tape;
+        self.pixels = fx.pixels;
+        self.contrast = fx.contrast;
+        self.hue = fx.hue;
+        self.wash = fx.wash;
         self.brightness = fx.brightness;
         self.saturation = fx.saturation;
         self.warmth = fx.warmth;

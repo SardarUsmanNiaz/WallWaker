@@ -76,9 +76,18 @@
           <input id="search" type="search" placeholder="Search" aria-label="Search" data-for="library">
           <select id="feed" aria-label="Show" data-for="discover"></select>
           <input id="hunt" type="search" placeholder="Search" aria-label="Search Wallhaven" data-for="discover">
-          <button id="expand" class="plain" type="button" aria-expanded="false">Show all</button>
+          <button id="expand" class="plain" type="button" aria-expanded="false" data-for="library discover">Show all</button>
           <button id="add" type="button" data-for="library">Add files</button>
           <button id="sites-toggle" type="button" aria-expanded="false" aria-controls="sites" data-for="discover">Live wallpapers</button>
+          <button id="own-remove" class="plain" type="button" hidden>Delete this mood</button>
+          <button id="clear" class="plain" type="button" data-for="adjust">Clear all</button>
+          <button id="surprise" class="plain" type="button" data-for="moods adjust">Surprise me</button>
+          <button id="own-toggle" type="button" aria-expanded="false" aria-controls="own" data-for="moods adjust">Save as a mood</button>
+          <form id="own" class="pop" hidden>
+            <label>Name your mood <input id="own-name" maxlength="40" spellcheck="false" autocomplete="off" required></label>
+            <button type="submit">Save</button>
+            <p>It joins the others under Moods, one click away on any picture.</p>
+          </form>
           <div id="sites" class="pop" hidden>
             <p>Want one that already moves? These sites have thousands. Save one to your Downloads folder and Wallwaker will offer to add it.</p>
             <button type="button" data-site="moewalls.com">Open MoeWalls</button>
@@ -91,7 +100,7 @@
       <div id="library" class="strip shelf" role="tabpanel" aria-labelledby="tab-library"></div>
       <div id="discover" class="strip shelf" role="tabpanel" aria-labelledby="tab-discover" hidden></div>
       <div id="moods" class="strip" role="radiogroup" aria-labelledby="tab-moods" hidden></div>
-      <div id="adjust" role="tabpanel" aria-labelledby="tab-adjust" hidden></div>
+      <div id="adjust" class="strip" role="tabpanel" aria-labelledby="tab-adjust" hidden></div>
     </section>
   </main>
 

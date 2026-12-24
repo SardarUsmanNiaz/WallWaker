@@ -198,7 +198,10 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 2
 [role="tab"]:hover { background: none; color: var(--ink); }
 [role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: 0 2px 0 var(--glow); }
 #tools { display: flex; align-items: center; gap: 8px; min-width: 0; position: relative; }
-#sites { right: 0; display: grid; gap: 8px; }
+#sites, #own { right: 0; display: grid; gap: 8px; }
+#own label { display: grid; gap: 6px; }
+#own-name { padding: 8px 12px; border: 0; border-radius: 5px; background: var(--veil); }
+#own p { font-size: 12.5px; }
 #sites p:first-child { margin-bottom: 6px; color: var(--ink); }
 #sites p:last-child { margin-top: 6px; font-size: 12.5px; }
 body.all #sites { bottom: auto; top: calc(100% + 10px); }
@@ -261,9 +264,11 @@ body.all #sites { bottom: auto; top: calc(100% + 10px); }
 .none button { display: block; margin-top: 12px; color: var(--ink); }
 .shelf > .none { grid-column: 1 / -1; }
 
-#adjust { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 34px; height: 150px; padding: 2px var(--side) 0; }
+/* Columns as wide as they need to be; the rest wait beyond the edge, like the pictures do. */
+#adjust { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(174px, 1fr); align-content: start; gap: 0 26px; padding-top: 0; }
+#adjust h2 { height: 19px; font: 600 14px / 17px var(--sign); }
 #adjust > div:not(:has(.dial:not([hidden]))) { display: none; }
-.dial { display: grid; grid-template-columns: 98px 1fr; align-items: center; gap: 10px; height: 23px; color: var(--quiet); font-size: 13px; }
+.dial { display: grid; grid-template-columns: 98px 1fr; align-items: center; gap: 10px; height: 21.5px; color: var(--quiet); font-size: 13px; white-space: nowrap; }
 .dial:hover, .dial:focus-within { color: var(--ink); }
 input[type="range"] { appearance: none; width: 100%; height: 18px; background: none; margin: 0; }
 input[type="range"]::-webkit-slider-runnable-track {
@@ -357,8 +362,8 @@ h1 { font: 600 30px / 1.1 var(--sign); font-stretch: 78%; }
 
 @media (max-width: 1080px) {
   :root { --side: 22px; --tile: 148px; }
-  #adjust { gap: 0 20px; }
-  .dial { grid-template-columns: 88px 1fr; gap: 6px; font-size: 12.5px; }
+  #adjust { grid-auto-columns: 190px; gap: 0 24px; }
+  .dial { grid-template-columns: 94px 1fr; gap: 6px; font-size: 12.5px; }
   #search, #hunt { width: 110px; }
 }
 @media (prefers-reduced-motion: reduce) {
