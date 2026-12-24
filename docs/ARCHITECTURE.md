@@ -30,7 +30,8 @@ closes it: no UI toolkit or browser runtime stays in memory.
   The engine uses it on the desktop and the app uses it for its live preview, so
   what you preview is exactly what you get.
 - `lw-engine`: desktop attachment, tray, power and visibility events, pipe server.
-- `lw-depth`: estimates a depth map for a picture. Only the app links it.
+- `lw-depth`: estimates a depth map for a picture and paints what near things hide. Only
+  the app links it.
 
 ## Decisions
 
@@ -40,8 +41,15 @@ runtime into the process that never exits. mpv and Chromium bring much larger ru
 are compiled to bytecode at build time, so no compiler ships in the engine.
 
 **Expensive work happens once, at import.** Depth estimation is a neural network,
-but it runs a single time per picture and leaves a small greyscale image behind.
-The engine only ever samples that texture.
+but it runs a single time per picture and leaves two images behind: the depth
+map, and a second layer. The engine only ever samples those textures.
+
+**Two layers, so edges don't smear.** Moving a picture by its depth tears it wherever
+something near stands in front of something far. The usual fix stretches the picture
+across the tear. Instead, `layers.rs` first snaps the depth map to the picture's own
+outlines, then continues the background inwards behind every near thing. The shader
+shows that second layer where the first one tears. It also marks open sky as depth 0,
+which is how clouds can move without the hills moving with them.
 
 **Sleeping is driven by events, not polling.** Window events tell us when to
 recompute how much of each monitor's desktop is actually visible. If nothing is
@@ -54,8 +62,17 @@ on screen, so coming back never flashes.
 **Video goes through Media Foundation** with hardware decoding and the GPU's video
 processor. No codecs are bundled.
 
-**UI is Tauri with plain HTML, CSS and JS.** No Node build step. The live preview
-is a native child window drawn by `lw-render`.
+**UI is Tauri with plain HTML, CSS and JS.** No Node build step. The window is
+transparent and `lw-render` draws the selected wallpaper straight onto it, behind the
+page, so the preview is the real thing at full size. The controls take their colours
+from the wallpaper and fade out when you stop to look.
+
+**Clips are rendered, not recorded.** Saving a video draws each frame at its exact time
+and hands it to the H.264 encoder in Windows. The last second is blended into the one
+before the start, so it loops.
+
+**Video colours follow the file's labels** (BT.601 or BT.709, limited or full range) and
+are guessed from the height only when there are none.
 
 ## Desktop attachment
 
@@ -74,6 +91,7 @@ rebuild.
 
 1. **Foundation**: engine, sleeping, multi-monitor, tray, living pictures, video,
    GIF, library app, benchmarks.
-2. **Sharing**: single-file wallpaper packages, playlists and schedules.
+2. **Sharing**: saved clips and wallpapers that take turns are done. Next: single-file
+   wallpaper packages and schedules.
 3. **Web wallpapers** in an isolated process, and Wallpaper Engine video/web import.
 4. **Community gallery**, signed installer, translations.

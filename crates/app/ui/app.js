@@ -191,7 +191,8 @@ const HINTS = {
   wind: "Moves the sky, in pictures that have one",
   music: "Moves with whatever this PC is playing",
 };
-const SCENE_DIALS = new Set(["speed", "music", "brightness", "saturation", "warmth", "vignette", "tint", "daylight"]);
+const SCENE_DIALS = new Set(["speed", "music", "brightness", "saturation", "warmth", "vignette", "daylight"]);
+const tinted = (w) => w.id === "scene-silk"; // The one scene drawn in a colour of your choice.
 const toHex = (tint) => "#" + tint.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
 const fromHex = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
@@ -212,7 +213,7 @@ for (const group of DIALS) {
 
 function showDials(w) {
   for (const [key, { input, row }] of dials) {
-    row.hidden = w.kind === "scene" && !SCENE_DIALS.has(key);
+    row.hidden = w.kind === "scene" && !SCENE_DIALS.has(key) && !(key === "tint" && tinted(w));
     input.value = key === "tint" ? toHex(w.effects.tint) : w.effects[key];
     if (key !== "tint") input.style.setProperty("--at", `${w.effects[key] * 100}%`);
   }

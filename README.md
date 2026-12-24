@@ -2,28 +2,36 @@
 
 **Bring any picture to life on your Windows desktop.** Free, open source, no account, no ads, no tracking.
 
-![The library: a moonlit lake in the rain, with the same picture shown in every mood](docs/images/app.jpg)
+![One picture of a cabin, moving, as it goes from a clear evening to snow, golden light, a storm and lantern light](docs/images/hero.webp)
 
 Drop in a photo or a piece of art. It works out which parts are near and which are far, so
-the picture gets real depth as your mouse moves. Then pick a mood: rain, storm, snow, mist,
-golden hour, fireflies, lantern light. Distant rain falls behind the trees and
-close rain in front of them. There is no editor to learn.
+the picture gets real depth as your mouse moves, and what was hidden behind a tree is filled
+in when the tree moves aside. Then pick a mood. Rain falls behind the trees and in front of
+them, clouds drift across the sky, windows glow. There is no editor to learn.
 
-![Six wallpapers: rain on a lake, sunrise, snowfall, rain on glass, fireflies and an aurora](docs/images/moods.jpg)
+![The app: a snowy cabin fills the whole window, with a row of moods along the bottom](docs/images/app.jpg)
 
 > **Early days.** This is a first version, tested on one Windows 11 PC. There is no signed
 > release yet. The name may change.
 
 ## What it does
 
-- **Living pictures** from JPG, PNG, WebP and BMP: depth, weather, light and music reactions
+- **Living pictures** from JPG, PNG, WebP and BMP, with 13 moods: rain, rain on glass, storm,
+  snow, mist, golden hour, cherry blossom, falling leaves, embers, fireflies, city lights,
+  lantern light, or just depth. Every part of a mood has its own slider
+- **Light that follows the clock**, if you want it: warm mornings and evenings, dim nights
+- **Save as video**: any wallpaper as a looping clip, wide or tall, for your phone or to share
 - **Video wallpapers**: MP4, MOV, MKV, WebM, AVI and WMV, decoded by your graphics card when it
   can. What plays depends on the codecs Windows has installed
 - **GIFs**, converted once to video so they stop costing processor time
 - **Scenes** drawn live by the graphics card: aurora, deep field, ridgeline, neon rain, silk
+- **Wallpapers that take turns**, from everything, your favourites or one collection
 - **A different wallpaper on each monitor**
-- **A library** with favourites, collections and search
+- **A library** with favourites, collections and search. The app window *is* the wallpaper, so
+  what you see is what you get
 - **Everything stays on your PC.** The one download is the depth model (99 MB), and it asks first
+
+![Six wallpapers made with the app](docs/images/moods.jpg)
 
 ## Built to disappear
 
@@ -51,7 +59,7 @@ that is the graphics driver. While asleep, most of the memory goes back to Windo
 ## Compared with others
 
 Wallpaper Engine, Lively Wallpaper and frame-rust all do things this does not, such as web
-wallpapers and playlists, and Wallpaper Engine has a huge workshop and a scene editor. If you
+wallpapers, and Wallpaper Engine has a huge workshop and a scene editor. If you
 want those, use them.
 
 Playing the same 1080p video on the same PC, this engine used about half the processor time of

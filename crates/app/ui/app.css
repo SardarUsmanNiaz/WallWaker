@@ -250,6 +250,7 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 2
 .none { color: var(--quiet); padding: 26px 0; max-width: 60ch; }
 
 #adjust { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 34px; height: 150px; padding: 2px var(--side) 0; }
+#adjust > div:not(:has(.dial:not([hidden]))) { display: none; }
 .dial { display: grid; grid-template-columns: 98px 1fr; align-items: center; gap: 10px; height: 23px; color: var(--quiet); font-size: 13px; }
 .dial:hover, .dial:focus-within { color: var(--ink); }
 input[type="range"] { appearance: none; width: 100%; height: 18px; background: none; margin: 0; }
