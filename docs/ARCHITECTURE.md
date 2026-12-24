@@ -36,7 +36,7 @@ closes it: no UI toolkit or browser runtime stays in memory.
 
 **Direct3D 11 + DirectComposition, not wgpu, mpv or a browser.** wgpu would be
 nicer to write but brings a second shader compiler and a heavier D3D12 or Vulkan
-runtime into the process that never exits. mpv and Chromium cost far more. Shaders
+runtime into the process that never exits. mpv and Chromium bring much larger runtimes. Shaders
 are compiled to bytecode at build time, so no compiler ships in the engine.
 
 **Expensive work happens once, at import.** Depth estimation is a neural network,
