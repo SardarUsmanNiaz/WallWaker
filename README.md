@@ -41,19 +41,23 @@ Measured on a Ryzen 5 5600X with an RTX A2000 at 2560x1440, release build, 24 De
 | Living pictures | 0.1% | 0.5 to 2.3% | 46 to 49 MB |
 | Scenes | 0.1% | 2.7 to 3.9% | 50 MB |
 | 1080p H.264 video, 30 fps | 0.2% | 13% (video decoder) | 84 MB |
-| Asleep | 0% | 0% | 48 to 71 MB |
+| Asleep | 0% | 0% | 5 MB |
 
 These are short runs of about six seconds each on one PC. Processor use is a share of the
 whole chip, as in Task Manager. The graphics figure moves around because the card lowers its
 clock speed when it has little to do. Private memory is higher, 109 to 200 MB, and part of
-that is the graphics driver. Run `bench\run.ps1` to repeat it on yours.
+that is the graphics driver. While asleep, most of the memory goes back to Windows. Run `bench\run.ps1` to repeat it on yours.
 
 ## Compared with others
 
-Wallpaper Engine and Lively Wallpaper are mature and do things this does not: web wallpapers,
-playlists and, for Wallpaper Engine, a huge workshop and a scene editor. We have not measured
-them side by side yet, so we make no speed claims against them. `bench/measure.ps1` works on
-any app if you want to try it.
+Wallpaper Engine, Lively Wallpaper and frame-rust all do things this does not, such as web
+wallpapers and playlists, and Wallpaper Engine has a huge workshop and a scene editor. If you
+want those, use them.
+
+Playing the same 1080p video on the same PC, this engine used about half the processor time of
+frame-rust 3.1.0, and less private and graphics memory. frame-rust had the smaller working set,
+and power draw was about the same. The full tables and their limits are in
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md). We have not measured Wallpaper Engine or Lively.
 
 ## Build it
 

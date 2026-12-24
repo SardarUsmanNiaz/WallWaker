@@ -1,0 +1,51 @@
+# Benchmarks
+
+Everything here was measured on one PC, so treat it as a sample and not a verdict.
+Repeat it on yours with `bench\run.ps1` (this engine) or `bench\versus.ps1` (side by side).
+
+**PC:** Ryzen 5 5600X, RTX A2000, 16 GB, one 2560x1440 60 Hz monitor, Windows 11 build 26300.
+**Date:** 24 December 2026.
+
+## Against frame-rust 3.1.0
+
+[frame-rust](https://github.com/aliumutidiz/frame-rust) is another open-source engine written
+in Rust, and it does far more than this one: Wallpaper Engine scenes, web pages, Live2D,
+playlists and Linux. This compares only the thing both do.
+
+Both played the same 1080p, 30 fps H.264 clip, one at a time, in alternating order. Both
+decoded it on the graphics card, and frame-rust reported 30 fps with no dropped frames.
+
+| Playing, 4 runs of 8 s each | This engine | frame-rust |
+|---|---|---|
+| Processor | **0.19%** (0.14 to 0.24) | 0.36% (0.26 to 0.43) |
+| Graphics card | **13.8%** (13.1 to 14.3) | 16.0% (15.7 to 16.6) |
+| Working set | 74 MB (60 to 79) | **63 MB** (60 to 64) |
+| Private memory | **164 MB** | 225 MB |
+| Graphics memory | **67 MB** | 148 MB |
+
+| Asleep behind a maximised window, 2 runs of 10 s each | This engine | frame-rust |
+|---|---|---|
+| Processor | 0 to 0.03% | 0.06 to 0.09% |
+| Graphics card | 0% | 0% |
+| Working set | 5 MB | 3 to 11 MB |
+| Private memory | **147 MB** | 231 MB |
+| Graphics memory | **49 MB** | 163 to 178 MB |
+
+What this does not show:
+
+- **No real difference in electricity.** The card drew 11.5 to 12.1 W with ours and 11.3 to
+  12.1 W with frame-rust, against 10 W with neither. One of our runs read 17 W. The reading
+  covers the whole card, and other programs were open.
+- Only frame-rust's wallpaper process is counted. Its tray program is separate and adds a
+  little. Ours is one process.
+- One short clip, one monitor, one graphics card. Laptops with two GPUs may differ.
+- Asleep, ours keeps its last frame on screen so it can come back without a flash.
+
+## Definitions
+
+- **Processor:** share of the whole chip, as in Task Manager.
+- **Graphics card:** the busiest engine type. For video that is the decoder. It rises when the
+  card lowers its clock speed, so compare only runs made the same way.
+- **Working set:** memory in RAM now. Both apps hand it back to Windows while asleep.
+- **Private memory:** everything the process has reserved, in RAM or not. This is harder to
+  make look good, so it is the fairer memory figure.
