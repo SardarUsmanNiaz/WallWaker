@@ -41,6 +41,9 @@ pub struct MonitorStatus {
     pub sleeping: Option<SleepReason>,
     pub visible: f32,
     pub frames: u64,
+    /// The renderer's number for this monitor. Only meaningful to the engine.
+    #[serde(default)]
+    pub surface: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

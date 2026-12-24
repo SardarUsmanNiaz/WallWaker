@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/render"]
+members = ["crates/core", "crates/render", "crates/engine"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,6 +22,13 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Release speed without the slow whole-program link, for day-to-day work.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
 
 # Decoding and resampling are unusably slow unoptimised.
 [profile.dev.package."*"]
