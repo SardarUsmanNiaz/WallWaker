@@ -75,11 +75,34 @@ float3 moving_sky(float2 p, float level, float3 still)
     return lerp(still, moved, sky * saturate((wa + wb) * 3));
 }
 
+float vividness(float3 c)
+{
+    float top = max(c.r, max(c.g, c.b));
+    return 0.12 + 0.88 * smoothstep(0.25, 0.7, (top - min(c.r, min(c.g, c.b))) / max(top, 1e-3));
+}
+
+// How bright it is around here. x: on the brightest side. y: the same, but white counts for
+// little, so a window can stand out from snow. z: on average.
+float3 surroundings(float2 p)
+{
+    float3 a = float3(0, 0, luma(picture.SampleLevel(smp, p, lod + 7.5)));
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        float3 c = picture.SampleLevel(smp, p + float2(i < 2 ? 0.17 : -0.17, i % 2 ? 0.15 : -0.15) * uv_scale, lod + 6.5);
+        a.xy = max(a.xy, luma(c) * float2(1, vividness(c)));
+    }
+    return a;
+}
+
 // Light spilling from whatever is much brighter than its surroundings, with a flicker.
-float3 bloom(float2 p)
+float3 bloom(float2 p, float3 around)
 {
     float3 sum = 0;
-    float dark = luma(picture.SampleLevel(smp, p, lod + 7.5)) * 1.2 + 0.05;
+    // Sky next to a dark hill is brighter than average there, but not brighter than the other sky.
+    float dark = max(around.y, around.z) * 1.2 + 0.05;
+    // Lamps, neon and sunsets are colourful; snow and clouds are not, and shouldn't shimmer.
+    // The heart of a lamp or a low sun is white too, so what lies around it counts as well.
+    float vivid = vividness(picture.SampleLevel(smp, p, lod + 6.2));
     [unroll] for (int i = 0; i < 4; i++)
     {
         float level = 2.2 + i * 1.15;
@@ -87,10 +110,7 @@ float3 bloom(float2 p)
         float3 c = (picture.SampleLevel(smp, p + o * float2(0.9, 0.4), lod + level) + picture.SampleLevel(smp, p + o * float2(-0.4, 0.9), lod + level)
                   + picture.SampleLevel(smp, p + o * float2(-0.9, -0.4), lod + level) + picture.SampleLevel(smp, p + o * float2(0.4, -0.9), lod + level)) / 4;
         float l = luma(c);
-        // Lamps, neon and sunsets are colourful; snow and clouds are not, and shouldn't shimmer.
-        float top = max(c.r, max(c.g, c.b));
-        float vivid = 0.12 + 0.88 * smoothstep(0.25, 0.7, (top - min(c.r, min(c.g, c.b))) / max(top, 1e-3));
-        sum += c * vivid * max(0, l - dark) / max(l, 1e-3) * (1.0 - i * 0.05);
+        sum += c * max(vivid, vividness(c)) * max(0, l - dark) / max(l, 1e-3) * (1.0 - i * 0.05);
     }
     float flicker = noise(p * float2(52, 34) + float2(time * 1.1, -time * 0.8));
     return sum * (0.9 + 0.2 * flicker) * (1 + 1.2 * audio.y);
@@ -319,20 +339,25 @@ float4 ps_main(Pixel px) : SV_Target
             depth = lerp(depth, back, gap);
         }
     }
-    // A sun or a lamp is far brighter than white. Let it stay lit when the scene is darkened.
-    float hot = smoothstep(0.66, 1.0, max(c.r, max(c.g, c.b)));
-    c *= 1 + hot * hot * hot * saturate(0.5 - brightness) * 5;
+    float3 around = 1;
+    [branch] if (glow > 0 || brightness < 0.5)
+        around = surroundings(at);
+    // A sun or a lamp is far brighter than a picture can say. Let it stay lit when the scene is darkened.
+    float light = luma(c);
+    float hot = smoothstep(0.35, 0.65, light) * smoothstep(1.4, 2.8, max(light / (around.x + 0.02), vividness(c) * light / (around.z + 0.02)));
+    float white = smoothstep(0.66, 1.0, max(c.r, max(c.g, c.b))); // As bright as it gets, so probably a light.
+    c *= 1 + max(hot, white * white * white) * saturate(0.5 - brightness) * 5;
     float far = 1 - depth;
 
     [branch] if (glow > 0)
-        c += bloom(at) * glow * 1.9;
+        c += bloom(at, around) * glow * 1.9;
 
     [branch] if (cursor_light > 0)
     {
         float2 e = 3.0 / 900.0;
         float2 slope = float2(depth_at(at + float2(e.x, 0)) - depth_at(at - float2(e.x, 0)),
                               depth_at(at + float2(0, e.y)) - depth_at(at - float2(0, e.y)));
-        slope /= 1 + 6 * length(slope); // Cut-out edges are not cliffs.
+        slope /= 1 + 150 * dot(slope, slope); // Where one thing ends and another begins is not a cliff.
         float3 normal = normalize(float3(-slope * 9, 1));
         float3 to_light = float3((mouse * 0.5 + 0.5) * float2(aspect, 1) - p, 0.34 - 0.22 * depth);
         float falloff = 1 / (1 + 11 * dot(to_light, to_light));
