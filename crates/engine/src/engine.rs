@@ -75,6 +75,8 @@ struct Engine {
     tray: Tray,
     requests: Receiver<(Request, Sender<Response>)>,
     explorer_restarted: u32,
+    /// Set by `LW_BENCH=1`: act as if nothing covers the desktop, so running cost can be measured.
+    bench: bool,
 }
 
 thread_local! {
@@ -125,6 +127,7 @@ pub fn run() -> Result<(), String> {
         tray: Tray::new(window, ON_TRAY),
         requests,
         explorer_restarted: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
+        bench: std::env::var_os("LW_BENCH").is_some(),
     };
     ENGINE.set(Some(engine));
     with(Engine::rebuild);
@@ -336,8 +339,8 @@ impl Engine {
 
     /// Looks at what covers each screen and starts or stops it to match.
     fn recheck(&mut self) {
-        let covered = watch::covered_areas();
-        self.situation.fullscreen_app = watch::fullscreen_in_front();
+        let covered = if self.bench { Vec::new() } else { watch::covered_areas() };
+        self.situation.fullscreen_app = !self.bench && watch::fullscreen_in_front();
         for screen in &mut self.screens {
             screen.visible = visible_fraction(&screen.monitor.rect, &covered);
             let situation = Situation { visible: screen.visible, ..self.situation };
