@@ -1,5 +1,6 @@
 //! Works out how near or far everything in a picture is, using Depth Anything V2 Small
 //! on the CPU. It runs once per picture, so simplicity beats speed here.
+pub mod layers;
 mod model;
 
 use candle_core::{DType, Device, Result, Tensor};
@@ -53,35 +54,15 @@ impl Estimator {
     }
 }
 
-/// Stretches to the full range and grows near things slightly, which keeps their edges
-/// whole when the picture shifts.
+/// Stretches to the full range.
 fn finish(depth: &[f32], w: usize, h: usize) -> DepthImage {
     let mut sorted: Vec<f32> = depth.iter().copied().step_by(7).collect();
     sorted.sort_by(f32::total_cmp);
     let at = |q: f32| sorted[((sorted.len() - 1) as f32 * q) as usize];
     let (low, high) = (at(0.005), at(0.995));
     let range = (high - low).max(1e-6);
-    let norm: Vec<f32> = depth.iter().map(|d| ((d - low) / range).clamp(0.0, 1.0)).collect();
-    let grown = filter(&filter(&norm, w, h, 2, true), w, h, 1, false);
-    ImageBuffer::from_fn(w as u32, h as u32, |x, y| Luma([(grown[y as usize * w + x as usize] * 65535.0) as u16]))
-}
-
-/// Largest or average value within `r`, one axis at a time.
-fn filter(src: &[f32], w: usize, h: usize, r: usize, largest: bool) -> Vec<f32> {
-    let pass = |src: &[f32], n: usize, m: usize, at: &dyn Fn(usize, usize) -> usize| {
-        let mut out = vec![0.0; src.len()];
-        for j in 0..m {
-            for i in 0..n {
-                let span = i.saturating_sub(r)..=(i + r).min(n - 1);
-                let count = span.clone().count() as f32;
-                let values = span.map(|k| src[at(k, j)]);
-                out[at(i, j)] = if largest { values.fold(0.0, f32::max) } else { values.sum::<f32>() / count };
-            }
-        }
-        out
-    };
-    let across = pass(src, w, h, &|i, j| j * w + i);
-    pass(&across, h, w, &|i, j| i * w + j)
+    let norm = |d: f32| ((d - low) / range).clamp(0.0, 1.0);
+    ImageBuffer::from_fn(w as u32, h as u32, |x, y| Luma([(norm(depth[y as usize * w + x as usize]) * 65535.0) as u16]))
 }
 
 #[cfg(test)]

@@ -33,7 +33,7 @@ pub type SurfaceId = u32;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Content {
-    Picture { image: PathBuf, depth: Option<PathBuf>, effects: Effects },
+    Picture { image: PathBuf, depth: Option<PathBuf>, behind: Option<PathBuf>, effects: Effects },
     Video { path: PathBuf, effects: Effects },
     Scene { name: String, effects: Effects },
 }
@@ -54,7 +54,7 @@ impl Content {
     /// Same files, so nothing needs loading again.
     fn same_source(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Picture { image: a, depth: c, .. }, Self::Picture { image: b, depth: d, .. }) => a == b && c == d,
+            (Self::Picture { image: a, depth: c, behind: e, .. }, Self::Picture { image: b, depth: d, behind: f, .. }) => a == b && c == d && e == f,
             (Self::Video { path: a, .. }, Self::Video { path: b, .. }) => a == b,
             (Self::Scene { name: a, .. }, Self::Scene { name: b, .. }) => a == b,
             _ => false,
@@ -67,6 +67,8 @@ const AMBIENT_FPS: u32 = 30;
 /// Asleep for this long, a surface gives its memory back.
 const HIBERNATE_AFTER: Duration = Duration::from_secs(8);
 const FADE: Duration = Duration::from_millis(700);
+/// Seconds for most of a change of look to happen.
+const MELT: f32 = 0.16;
 /// Shader time wraps here so 32-bit floats stay precise; a fade hides the jump.
 const TIME_WRAP: f64 = 4096.0;
 const FOREVER: Duration = Duration::from_secs(86_400);
@@ -227,6 +229,9 @@ type WaitingCapture = (Option<f64>, Option<[f32; 2]>, Sender<Pixels>);
 struct Slot {
     surface: Surface,
     content: Option<Content>,
+    /// The effects as drawn, on their way to the ones in `content`.
+    look: Effects,
+    melting: bool,
     live: Option<Live>,
     ticket: u32,
     loading: bool,
@@ -242,6 +247,17 @@ struct Slot {
 }
 
 impl Slot {
+    /// Applies a change of content or effects, ready to melt into it from now.
+    fn change(&mut self, apply: impl FnOnce(&mut Self)) {
+        let now = Instant::now();
+        if self.is_still() {
+            self.drawn_at = now; // Nothing has been drawn for a while. Don't count that as time.
+        }
+        apply(self);
+        self.melting = true;
+        self.due = now;
+    }
+
     fn needs_audio(&self) -> bool {
         self.fps.is_some() && self.content.as_ref().is_some_and(|c| match c {
             Content::Scene { effects, .. } => effects.music > 0.0,
@@ -251,7 +267,7 @@ impl Slot {
 
     /// Nothing would change from one frame to the next.
     fn is_still(&self) -> bool {
-        self.fade.is_none() && matches!(&self.content, Some(Content::Picture { effects, .. }) if effects.is_still())
+        self.fade.is_none() && !self.melting && matches!(&self.content, Some(Content::Picture { effects, .. }) if effects.is_still())
     }
 
     fn follows_mouse(&self) -> bool {
@@ -365,10 +381,12 @@ impl Worker {
             Command::Add { id, target, size } => match Surface::new(&self.gpu, target, size) {
                 Ok(surface) => {
                     let now = Instant::now();
-                    let old = self.slots.remove(&id);
+                    let content = self.slots.remove(&id).and_then(|s| s.content);
                     self.slots.insert(id, Slot {
                         surface,
-                        content: old.and_then(|s| s.content),
+                        look: content.as_ref().map(|c| c.effects().clone()).unwrap_or_default(),
+                        melting: false,
+                        content,
                         live: None,
                         ticket: 0,
                         loading: false,
@@ -397,18 +415,18 @@ impl Worker {
                 if content.is_none() {
                     slot.live = None;
                 }
-                slot.content = content;
-                slot.due = Instant::now();
+                slot.change(|slot| slot.content = content);
                 if !(same && (slot.live.is_some() || slot.loading)) {
                     self.load(id);
                 }
             }
             Command::Effects { id, effects } => {
                 if let Some(slot) = self.slots.get_mut(&id) {
-                    if let Some(content) = &mut slot.content {
-                        *content.effects_mut() = effects.sanitized();
-                    }
-                    slot.due = Instant::now();
+                    slot.change(|slot| {
+                        if let Some(content) = &mut slot.content {
+                            *content.effects_mut() = effects.sanitized();
+                        }
+                    });
                 }
             }
             Command::Run { id, fps } => {
@@ -466,10 +484,10 @@ impl Worker {
                     None => self.report(id, format!("There is no built-in scene called “{name}”")),
                 }
             }
-            Content::Picture { image, depth, .. } => {
+            Content::Picture { image, depth, behind, .. } => {
                 slot.loading = true;
                 std::thread::spawn(move || {
-                    let result = picture::decode(&image, depth.as_deref(), size).map(Loaded::Picture).map_err(|e| format!("Could not open the picture: {e}"));
+                    let result = picture::decode(&image, depth.as_deref(), behind.as_deref(), size).map(Loaded::Picture).map_err(|e| format!("Could not open the picture: {e}"));
                     remote.send(Command::Loaded { id, ticket, result });
                 });
             }
@@ -512,6 +530,8 @@ impl Worker {
         let Some(slot) = self.slots.get_mut(&id) else { return };
         let now = Instant::now();
         slot.live = Some(live);
+        slot.look = slot.content.as_ref().map(|c| c.effects().clone()).unwrap_or_default();
+        slot.melting = false;
         (slot.due, slot.drawn_at) = (now, now);
         if slot.fps.is_none() {
             slot.slept_at = Some(now);
@@ -548,8 +568,12 @@ impl Worker {
         slot.time = time.unwrap_or(slot.time);
         slot.mouse = mouse.unwrap_or(slot.mouse);
         let canvas = Canvas::new(&self.gpu, slot.surface.size)?;
+        // The finished look, not one half way there.
+        let goal = slot.content.as_ref().map(|c| c.effects().clone()).unwrap_or_default();
+        let look = std::mem::replace(&mut slot.look, goal);
         let result = paint(&self.gpu, slot, &canvas.target, levels, ground(&mut self.ground, &self.gpu));
         (slot.time, slot.mouse) = live;
+        slot.look = look;
         result?;
         self.gpu.read_rgb(&canvas.texture)
     }
@@ -562,7 +586,12 @@ impl Worker {
 
         let dt = now.duration_since(slot.drawn_at).as_secs_f64().min(0.25);
         slot.drawn_at = now;
-        let speed = slot.content.as_ref().map_or(0.5, |c| c.effects().speed) as f64;
+        if slot.melting
+            && let Some(content) = &slot.content
+        {
+            slot.melting = !slot.look.approach(content.effects(), 1.0 - (-dt as f32 / MELT).exp());
+        }
+        let speed = slot.look.speed as f64;
         slot.time += dt * (speed * 2.0).powf(1.5);
         if slot.time > TIME_WRAP {
             self.start_fade(id);
@@ -591,7 +620,7 @@ impl Worker {
         if let Some(Live::Video { video, .. }) = &mut slot.live {
             video_due = Some(video.advance(now)?);
         }
-        let plain_video = slot.fade.is_none() && slot.content.as_ref().is_some_and(|c| c.effects().is_neutral());
+        let plain_video = slot.fade.is_none() && slot.look.is_neutral();
         match (&mut slot.live, slot.surface.back_buffer()) {
             // Fast path: straight from the decoder to the screen, no shaders involved.
             (Some(Live::Video { video, .. }), Some(back)) if plain_video => video.blit(&self.gpu, back, slot.surface.size)?,
@@ -611,11 +640,12 @@ impl Worker {
         *self.shared.frames.lock().unwrap().entry(id).or_default() += 1;
 
         let cap = slot.fps.unwrap_or(AMBIENT_FPS);
-        let lively = slot.fade.is_some() || slot.moved_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(400));
+        let lively = slot.fade.is_some() || slot.melting || slot.moved_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(400));
         slot.due = if let Some(due) = video_due {
             beat.align(due).max(beat.after(slot.due, now, cap))
         } else if slot.is_still() {
-            now + FOREVER
+            // Daylight moves on slowly even when nothing else does.
+            now + if slot.look.daylight > 0.0 { Duration::from_secs(60) } else { FOREVER }
         } else {
             beat.after(slot.due, now, if lively { cap } else { cap.min(AMBIENT_FPS) })
         };
@@ -719,9 +749,9 @@ impl Stage {
 
 /// Draws a slot's current frame with shaders.
 fn paint(gpu: &Gpu, slot: &mut Slot, target: &ID3D11RenderTargetView, levels: [f32; 3], ground: Option<ID3D11ShaderResourceView>) -> Result<()> {
-    let (Some(content), Some(live)) = (&slot.content, &mut slot.live) else { return Ok(()) };
+    let Some(live) = &mut slot.live else { return Ok(()) };
     let size = slot.surface.size;
-    let fx = content.effects();
+    let fx = &slot.look;
     let mut c = Constants {
         res: [size.0 as f32, size.1 as f32],
         mouse: slot.mouse,
@@ -739,7 +769,13 @@ fn paint(gpu: &Gpu, slot: &mut Slot, target: &ID3D11RenderTargetView, levels: [f
             c.lod = (p.size.0 as f32 * c.uv_scale[0] / size.0 as f32).log2().max(0.0);
             c.sun = p.sun;
             c.has_depth = p.has_depth as u32 as f32;
-            gpu.draw(target, size, &gpu.picture_ps, &c, &[Some(p.color.clone()), Some(p.depth.clone())], false);
+            c.has_behind = p.behind.is_some() as u32 as f32;
+            c.behind_step = (p.size.0 as f32 / p.behind_width as f32).log2();
+            c.depth_texel = [1.0 / p.depth_size.0 as f32, 1.0 / p.depth_size.1 as f32];
+            if !p.has_sky {
+                c.wind = 0.0;
+            }
+            gpu.draw(target, size, &gpu.picture_ps, &c, &[Some(p.color.clone()), Some(p.depth.clone()), p.behind.clone()], false);
         }
         Live::Video { video, stage } => {
             if stage.is_none() {
@@ -751,6 +787,8 @@ fn paint(gpu: &Gpu, slot: &mut Slot, target: &ID3D11RenderTargetView, levels: [f
                 gpu.ctx.CopySubresourceRegion(&stage.color, 0, 0, 0, 0, &stage.raw, 0, None);
                 gpu.ctx.GenerateMips(&stage.view);
             }
+            c.wind = 0.0; // Nothing says where the sky is.
+            c.depth_texel = [1.0; 2];
             gpu.draw(target, size, &gpu.picture_ps, &c, &[Some(stage.view.clone()), ground], false);
         }
     }

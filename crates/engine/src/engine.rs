@@ -279,6 +279,7 @@ fn content(library: &Library, w: &Wallpaper) -> Option<Content> {
         Kind::Picture => Content::Picture {
             image: library.file(&w.id, &w.source)?,
             depth: w.depth.as_deref().and_then(|d| library.file(&w.id, d)),
+            behind: w.behind.as_deref().and_then(|b| library.file(&w.id, b)),
             effects,
         },
         Kind::Video => Content::Video { path: library.file(&w.id, &w.source)?, effects },

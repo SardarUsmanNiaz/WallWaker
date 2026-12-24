@@ -11,15 +11,21 @@ use windows::{
 pub struct Decoded {
     color: RgbaImage,
     depth: (u32, u32, Vec<u16>),
+    behind: Option<RgbaImage>,
     has_depth: bool,
+    has_sky: bool,
     sun: [f32; 2],
 }
 
 pub struct Picture {
     pub color: ID3D11ShaderResourceView,
     pub depth: ID3D11ShaderResourceView,
+    pub behind: Option<ID3D11ShaderResourceView>,
     pub size: (u32, u32),
+    pub depth_size: (u32, u32),
+    pub behind_width: u32,
     pub has_depth: bool,
+    pub has_sky: bool,
     pub sun: [f32; 2],
 }
 
@@ -34,7 +40,7 @@ pub fn open_image(path: &Path) -> image::ImageResult<DynamicImage> {
     Ok(image)
 }
 
-pub fn decode(path: &Path, depth: Option<&Path>, screen: (u32, u32)) -> image::ImageResult<Decoded> {
+pub fn decode(path: &Path, depth: Option<&Path>, behind: Option<&Path>, screen: (u32, u32)) -> image::ImageResult<Decoded> {
     let mut color = open_image(path)?;
     // Keep just enough pixels to cover the screen, plus the margin that camera movement needs.
     let shown = cover((color.width(), color.height()), screen);
@@ -48,7 +54,9 @@ pub fn decode(path: &Path, depth: Option<&Path>, screen: (u32, u32)) -> image::I
         let d = d.into_luma16();
         (d.width(), d.height(), d.into_raw())
     });
-    Ok(Decoded { has_depth: real.is_some(), depth: real.unwrap_or_else(|| guess_depth(&color)), color, sun })
+    let behind = behind.filter(|_| real.is_some()).and_then(|p| open_image(p).ok()).map(DynamicImage::into_rgba8);
+    let has_sky = real.as_ref().is_some_and(|(w, h, d)| shows_sky(*w, *h, d));
+    Ok(Decoded { behind, has_sky, has_depth: real.is_some(), depth: real.unwrap_or_else(|| guess_depth(&color)), color, sun })
 }
 
 /// Without a depth map, assume an ordinary outdoor view: the ground is near, the sky is far.
@@ -62,6 +70,12 @@ fn guess_depth(color: &RgbaImage) -> (u32, u32, Vec<u16>) {
         depth.push((d * 65535.0) as u16);
     }
     (64, 36, depth)
+}
+
+/// Outdoors, most of the top edge is as far away as anything gets. Indoors it is ceiling.
+fn shows_sky(w: u32, h: u32, depth: &[u16]) -> bool {
+    let top = &depth[..(w * (h / 10).max(1)) as usize];
+    top.iter().filter(|d| **d < 4_000).count() * 2 > top.len()
 }
 
 /// Finds a sun, moon or lamp in the upper part of the picture for light rays to come from.
@@ -104,26 +118,32 @@ impl Decoded {
             MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
             ..Default::default()
         };
-        let texture = gpu.texture(&desc, None)?;
-        let color = gpu.view(&texture)?;
-        unsafe {
-            gpu.ctx.UpdateSubresource(&texture, 0, None, self.color.as_ptr().cast(), size.0 * 4, 0);
-            gpu.ctx.GenerateMips(&color);
-        }
+        let upload = |image: &RgbaImage| -> Result<ID3D11ShaderResourceView> {
+            let texture = gpu.texture(&D3D11_TEXTURE2D_DESC { Width: image.width(), Height: image.height(), ..desc }, None)?;
+            let view = gpu.view(&texture)?;
+            unsafe {
+                gpu.ctx.UpdateSubresource(&texture, 0, None, image.as_ptr().cast(), image.width() * 4, 0);
+                gpu.ctx.GenerateMips(&view);
+            }
+            Ok(view)
+        };
+        let color = upload(&self.color)?;
+        let behind = self.behind.as_ref().map(upload).transpose()?;
         let (w, h, data) = &self.depth;
         let desc = D3D11_TEXTURE2D_DESC {
             Width: *w,
             Height: *h,
-            MipLevels: 1,
             Format: DXGI_FORMAT_R16_UNORM,
-            Usage: D3D11_USAGE_IMMUTABLE,
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            MiscFlags: 0,
             ..desc
         };
-        let init = D3D11_SUBRESOURCE_DATA { pSysMem: data.as_ptr().cast(), SysMemPitch: w * 2, SysMemSlicePitch: 0 };
-        let depth = gpu.view(&gpu.texture(&desc, Some(&[init]))?)?;
-        Ok(Picture { color, depth, size, has_depth: self.has_depth, sun: self.sun })
+        let texture = gpu.texture(&desc, None)?;
+        let depth = gpu.view(&texture)?;
+        unsafe {
+            gpu.ctx.UpdateSubresource(&texture, 0, None, data.as_ptr().cast(), w * 2, 0);
+            gpu.ctx.GenerateMips(&depth);
+        }
+        let behind_width = self.behind.as_ref().map_or(1, |b| b.width());
+        Ok(Picture { color, depth, behind, size, depth_size: (*w, *h), behind_width, has_sky: self.has_sky, has_depth: self.has_depth, sun: self.sun })
     }
 }
 
@@ -144,6 +164,13 @@ mod tests {
         assert!((sun[0] - 0.76).abs() < 0.04 && (sun[1] - 0.2).abs() < 0.06, "{sun:?}");
         let flat = RgbaImage::from_pixel(480, 270, Rgba([200, 200, 200, 255]));
         assert!(find_sun(&flat)[1] < 0.0);
+    }
+
+    #[test]
+    fn sky_is_only_seen_outdoors() {
+        let ramp = |top: u16| (0..50).flat_map(|y| vec![top + y * 600; 80]).collect::<Vec<u16>>();
+        assert!(shows_sky(80, 50, &ramp(0)));
+        assert!(!shows_sky(80, 50, &ramp(20_000)));
     }
 
     #[test]

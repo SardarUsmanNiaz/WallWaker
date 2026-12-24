@@ -178,7 +178,7 @@ impl Gpu {
             ctx.PSSetShaderResources(0, Some(textures));
             ctx.Draw(3, 0);
             // Unbind, so these textures can be written to or freed.
-            ctx.PSSetShaderResources(0, Some(&[None, None]));
+            ctx.PSSetShaderResources(0, Some(&[None, None, None]));
             ctx.OMSetRenderTargets(None, None);
         }
     }

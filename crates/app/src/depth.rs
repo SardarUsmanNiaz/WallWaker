@@ -1,10 +1,11 @@
 //! Estimates depth for new pictures in the background, and fetches the model it needs.
 use lw_core::{
+    fsutil::write_atomic,
     ipc::{Request, send},
     library::{Kind, Library},
     paths,
 };
-use lw_depth::{Estimator, MODEL_BYTES, MODEL_SHA256, MODEL_URL};
+use lw_depth::{Estimator, MODEL_BYTES, MODEL_SHA256, MODEL_URL, layers::split};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -95,7 +96,7 @@ impl Queue {
         Self { jobs: Arc::default(), report: Arc::new(report) }
     }
 
-    /// Queues every picture that still lacks a depth map.
+    /// Queues every picture that still lacks something.
     pub fn catch_up(&self, library: &Library) {
         for w in library.list() {
             self.add(library, &w.id);
@@ -103,8 +104,10 @@ impl Queue {
     }
 
     pub fn add(&self, library: &Library, id: &str) {
-        let needed = library.get(id).is_ok_and(|w| w.kind == Kind::Picture && w.depth.is_none());
-        if !needed || !model_state().ready {
+        let needed = library.get(id).is_ok_and(|w| {
+            w.kind == Kind::Picture && if w.depth.is_none() { model_state().ready } else { w.behind.is_none() }
+        });
+        if !needed {
             return;
         }
         let mut jobs = self.jobs.lock().unwrap();
@@ -135,15 +138,30 @@ fn work(jobs: &Mutex<Jobs>, report: &dyn Fn(Event)) {
         };
         report(Event { id: id.clone(), state: "working", message: None });
         let result = (|| {
-            if estimator.is_none() {
-                estimator = Some(Estimator::load(&model_file()).map_err(|e| e.to_string())?);
-            }
             let w = library.get(&id).map_err(|e| e.to_string())?;
             let source = library.file(&id, &w.source).ok_or("bad file name")?;
             let picture = lw_render::picture::open_image(&source).map_err(|e| e.to_string())?.into_rgb8();
-            let depth = estimator.as_ref().unwrap().estimate(&picture).map_err(|e| e.to_string())?;
-            depth.save(library.file(&id, "depth.png").ok_or("bad file name")?).map_err(|e| e.to_string())?;
-            library.update(&id, |w| w.depth = Some("depth.png".into())).map(drop).map_err(|e| e.to_string())
+            let depth = match w.depth.as_deref().and_then(|d| library.file(&id, d)) {
+                Some(file) => lw_render::picture::open_image(&file).map_err(|e| e.to_string())?.into_luma16(),
+                None => {
+                    if estimator.is_none() {
+                        estimator = Some(Estimator::load(&model_file()).map_err(|e| e.to_string())?);
+                    }
+                    estimator.as_ref().unwrap().estimate(&picture).map_err(|e| e.to_string())?
+                }
+            };
+            let layers = split(&picture, &depth);
+            let save = |name: &str, image: image::DynamicImage| {
+                let mut bytes = std::io::Cursor::new(Vec::new());
+                image.write_to(&mut bytes, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                write_atomic(&library.file(&id, name).ok_or("bad file name")?, bytes.get_ref()).map_err(|e| e.to_string())
+            };
+            save("depth.png", layers.depth.into())?;
+            save("behind.png", layers.behind.into())?;
+            library
+                .update(&id, |w| (w.depth, w.behind) = (Some("depth.png".into()), Some("behind.png".into())))
+                .map(drop)
+                .map_err(|e| e.to_string())
         })();
         let _ = send(&Request::Reload { wallpaper: id.clone() });
         report(match result {

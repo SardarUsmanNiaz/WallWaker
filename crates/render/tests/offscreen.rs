@@ -25,7 +25,7 @@ fn close(a: [u8; 3], b: [u8; 3]) -> bool {
 }
 
 fn picture(path: PathBuf) -> Option<Content> {
-    Some(Content::Picture { image: path, depth: None, effects: Effects::default() })
+    Some(Content::Picture { image: path, depth: None, behind: None, effects: Effects::default() })
 }
 
 #[test]

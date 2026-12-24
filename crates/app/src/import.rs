@@ -97,7 +97,7 @@ fn fill(library: &Library, stage: &Stage, path: &Path, dir: &Path, id: String, t
         fs::copy(path, dir.join(&source)).map_err(|e| format!("could not copy it: {e}"))?;
     }
     let effects = if kind == Kind::Picture { suggest(&dir.join(&source))? } else { Effects::default() };
-    let mut w = Wallpaper { id, title, kind, source, depth: None, thumbnail: None, effects, favorite: false, collections: Vec::new(), added: now() };
+    let mut w = Wallpaper { id, title, kind, source, depth: None, behind: None, thumbnail: None, effects, favorite: false, collections: Vec::new(), added: now() };
     thumbnail(library, stage, &mut w)?;
     library.put(&w).map_err(|e| e.to_string())?;
     Ok(w)
@@ -159,7 +159,7 @@ pub fn add_starters(library: &Library) -> Result<(), String> {
     let mut blank = |id: &str, title: &str, kind, source: &str, effects| {
         added -= 1;
         Wallpaper {
-            id: id.into(), title: title.into(), kind, source: source.into(), depth: None, thumbnail: None, effects,
+            id: id.into(), title: title.into(), kind, source: source.into(), depth: None, behind: None, thumbnail: None, effects,
             favorite: false, collections: Vec::new(), added,
         }
     };

@@ -13,6 +13,8 @@ use windows::{
 pub enum Target {
     /// A window handle belonging to this process.
     Window(isize),
+    /// The same, but drawn behind the window's children, so a see-through one can sit on top.
+    Behind(isize),
     /// Nothing on screen; used for thumbnails and tests.
     Offscreen,
 }
@@ -81,7 +83,11 @@ pub struct Surface {
 impl Surface {
     pub fn new(gpu: &Gpu, kind: Target, size: (u32, u32)) -> Result<Self> {
         let size = (size.0.max(1), size.1.max(1));
-        let Target::Window(hwnd) = kind else { return Ok(Self { kind, size, shown: None }) };
+        let (hwnd, on_top) = match kind {
+            Target::Window(hwnd) => (hwnd, true),
+            Target::Behind(hwnd) => (hwnd, false),
+            Target::Offscreen => return Ok(Self { kind, size, shown: None }),
+        };
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: size.0,
             Height: size.1,
@@ -96,7 +102,7 @@ impl Surface {
         };
         unsafe {
             let chain = gpu.factory.CreateSwapChainForComposition(&gpu.device, &desc, None)?;
-            let target = gpu.composition.CreateTargetForHwnd(HWND(hwnd as _), true)?;
+            let target = gpu.composition.CreateTargetForHwnd(HWND(hwnd as _), on_top)?;
             let visual = gpu.composition.CreateVisual()?;
             visual.SetContent(&chain)?;
             target.SetRoot(&visual)?;
@@ -125,7 +131,7 @@ impl Surface {
 
     /// Cursor position over this surface: -1..=1 on both axes, or `None` when it is elsewhere.
     pub fn cursor(&self) -> Option<[f32; 2]> {
-        let Target::Window(hwnd) = self.kind else { return None };
+        let (Target::Window(hwnd) | Target::Behind(hwnd)) = self.kind else { return None };
         let hwnd = HWND(hwnd as _);
         let (mut cursor, mut origin, mut rect) = (POINT::default(), POINT::default(), RECT::default());
         unsafe {

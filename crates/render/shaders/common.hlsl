@@ -13,6 +13,10 @@ cbuffer Frame : register(b0)
     float snow, fog, rays, cursor_light;
     float motes, lightning, vignette, brightness;
     float saturation, warmth, has_depth, fade;
+    float petals, embers, glow, wind;
+    float has_behind;    // 1 when there is a picture of what near things hide
+    float behind_step;   // how many mips smaller that picture is
+    float2 depth_texel;  // size of one depth map pixel
 };
 
 struct Pixel

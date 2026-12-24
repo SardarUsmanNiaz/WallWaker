@@ -1,4 +1,5 @@
-use lw_core::effects::Effects;
+use lw_core::effects::{Effects, light_at};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 
 /// Mirrors the `Frame` buffer in `shaders/common.hlsl`.
 #[repr(C, align(16))]
@@ -28,9 +29,21 @@ pub struct Constants {
     pub warmth: f32,
     pub has_depth: f32,
     pub fade: f32,
+    pub petals: f32,
+    pub embers: f32,
+    pub glow: f32,
+    pub wind: f32,
+    pub has_behind: f32,
+    pub behind_step: f32,
+    pub depth_texel: [f32; 2],
 }
 
-const _: () = assert!(size_of::<Constants>() == 128);
+const _: () = assert!(size_of::<Constants>() == 160);
+
+fn local_hour() -> f32 {
+    let t = unsafe { GetLocalTime() };
+    t.wHour as f32 + t.wMinute as f32 / 60.0 + t.wSecond as f32 / 3600.0
+}
 
 fn linear(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
@@ -49,10 +62,20 @@ impl Constants {
         self.cursor_light = fx.cursor_light;
         self.motes = fx.motes;
         self.lightning = fx.lightning;
+        self.petals = fx.petals;
+        self.embers = fx.embers;
+        self.glow = fx.glow;
+        self.wind = fx.wind;
         self.vignette = fx.vignette;
         self.brightness = fx.brightness;
         self.saturation = fx.saturation;
         self.warmth = fx.warmth;
+        if fx.daylight > 0.0 {
+            let [light, color, warm] = light_at(local_hour());
+            self.brightness += light * fx.daylight;
+            self.saturation += color * fx.daylight;
+            self.warmth += warm * fx.daylight;
+        }
     }
 }
 

@@ -1,15 +1,17 @@
 // Brings a still picture to life using its depth map (1 = near, 0 = far).
 Texture2D<float3> picture : register(t0);
 Texture2D<float> depth_map : register(t1);
+Texture2D<float4> behind_map : register(t2); // what near things hide; alpha is its depth
 SamplerState smp : register(s0);
 
 float depth_at(float2 uv) { return depth_map.SampleLevel(smp, uv, 0); }
 
+static const float FOCUS = 0.3; // the distance that stays still
+
 // Walks from the nearest plane backwards until it meets the picture's surface.
-float2 find_surface(float2 uv, float2 cam, out float depth)
+float2 find_surface(float2 uv, float2 cam, out float depth, out float hit)
 {
-    const int STEPS = 14;
-    const float FOCUS = 0.3;
+    const int STEPS = 16;
     float layer = 1, step_size = 1.0 / STEPS;
     float2 p = uv + cam * (1 - FOCUS);
     float d = depth_at(p), before = 0;
@@ -21,10 +23,77 @@ float2 find_surface(float2 uv, float2 cam, out float depth)
         d = depth_at(p);
     }
     float after = max(d - layer, 0);
-    float hit = layer + step_size * after / max(after + before, 1e-4);
+    hit = layer + step_size * after / max(after + before, 1e-4);
     p = uv + cam * (hit - FOCUS);
     depth = depth_at(p);
     return p;
+}
+
+// Where the view has moved something near aside, the picture has nothing to show and would be
+// pulled like rubber. Returns how much of that is going on at `p`.
+float torn(float2 p, float2 cam, float depth, float hit)
+{
+    float reach = max(abs(cam.x) / depth_texel.x, abs(cam.y) / depth_texel.y); // in depth pixels
+    if (reach < 0.5)
+        return 0;
+    float2 u = cam / reach;
+    float pull = (depth_at(p - u) - depth_at(p + u)) * 0.5 * reach;
+    return max(smoothstep(0.7, 1.7, pull), smoothstep(0.06, 0.14, depth - hit));
+}
+
+// Finds the same spot in the second layer, which is smooth enough for a few plain steps.
+float2 find_behind(float2 uv, float2 cam, out float depth)
+{
+    float2 p = uv;
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        depth = behind_map.SampleLevel(smp, p, 2).a;
+        p = uv + cam * (depth - FOCUS);
+    }
+    return p;
+}
+
+// 1 in open sky, fading to 0 before anything that stands in front of it.
+float open_sky(float2 p)
+{
+    return smoothstep(0.09, 0.02, depth_at(p)) * smoothstep(0.17, 0.03, depth_map.SampleLevel(smp, p, 4)) * smoothstep(0.75, 0.5, p.y);
+}
+
+// Clouds drift by pushing the sky along twice, half a turn apart, and always showing mostly
+// the copy that has been pushed least.
+float3 moving_sky(float2 p, float level, float3 still)
+{
+    float sky = open_sky(p);
+    if (sky <= 0.01)
+        return still;
+    float2 from_sun = (p - sun) / uv_scale * float2(res.x / res.y, 1);
+    float2 push = float2(0.022 + 0.05 * wind, 0.003) * uv_scale * sky * smoothstep(0.05, 0.22, length(from_sun));
+    float a = frac(time * (0.018 + 0.05 * wind)), b = frac(a + 0.5);
+    float2 pa = p - push * (a - 0.5), pb = p - push * (b - 0.5);
+    float wa = (1 - abs(2 * a - 1)) * open_sky(pa), wb = abs(2 * a - 1) * open_sky(pb);
+    float3 moved = (picture.SampleLevel(smp, pa, level) * wa + picture.SampleLevel(smp, pb, level) * wb) / max(wa + wb, 1e-3);
+    return lerp(still, moved, sky * saturate((wa + wb) * 3));
+}
+
+// Light spilling from whatever is much brighter than its surroundings, with a flicker.
+float3 bloom(float2 p)
+{
+    float3 sum = 0;
+    float dark = luma(picture.SampleLevel(smp, p, lod + 7.5)) * 1.2 + 0.05;
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        float level = 2.2 + i * 1.15;
+        float2 o = exp2(level) * 0.6 / res * uv_scale;
+        float3 c = (picture.SampleLevel(smp, p + o * float2(0.9, 0.4), lod + level) + picture.SampleLevel(smp, p + o * float2(-0.4, 0.9), lod + level)
+                  + picture.SampleLevel(smp, p + o * float2(-0.9, -0.4), lod + level) + picture.SampleLevel(smp, p + o * float2(0.4, -0.9), lod + level)) / 4;
+        float l = luma(c);
+        // Lamps, neon and sunsets are colourful; snow and clouds are not, and shouldn't shimmer.
+        float top = max(c.r, max(c.g, c.b));
+        float vivid = 0.12 + 0.88 * smoothstep(0.25, 0.7, (top - min(c.r, min(c.g, c.b))) / max(top, 1e-3));
+        sum += c * vivid * max(0, l - dark) / max(l, 1e-3) * (1.0 - i * 0.05);
+    }
+    float flicker = noise(p * float2(52, 34) + float2(time * 1.1, -time * 0.8));
+    return sum * (0.9 + 0.2 * flicker) * (1 + 1.2 * audio.y);
 }
 
 // Particles belong to a distance; anything in the picture nearer than that hides them.
@@ -100,6 +169,57 @@ float3 mote_layers(float2 p, float depth)
     return sum * (0.7 + 1.6 * audio.y);
 }
 
+// Petals and leaves tumble down on the wind. rgb is already multiplied by the coverage in a.
+float4 petal_layers(float2 p, float depth, float light)
+{
+    float4 sum = 0;
+    [unroll] for (int i = 0; i < 6; i++)
+    {
+        float n = i / 5.0;
+        float2 q = p * lerp(21, 3.8, sqrt(n));
+        q.y -= time * lerp(1.0, 0.6, n);
+        q.x -= time * lerp(0.6, 0.42, n) * (0.5 + wind) + 0.5 * sin(time * 0.4 + i * 2.0 + q.y * 0.35) - i * 4.7;
+        float2 cell = floor(q);
+        float2 r = hash2(cell + i * 23.1);
+        if (hash(cell + 6.1 + i) > 0.05 + petals * 0.42)
+            continue;
+        float2 d = frac(q) - 0.5 - (r - 0.5) * 0.45 - 0.09 * float2(sin(time * 1.1 + r.x * 40), cos(time * 0.8 + r.y * 40));
+        float s, k;
+        sincos(r.x * 6.28 + time * (r.y - 0.5) * 2.4, s, k);
+        d = float2(d.x * k - d.y * s, d.x * s + d.y * k) / lerp(0.12, 0.19, r.y);
+        float turn = cos(time * (1.1 + r.y * 1.6) + r.x * 20);
+        d.y /= max(abs(turn), 0.22);
+        float inside = 0.5 * (1 - d.x * d.x) - abs(d.y);
+        float a = smoothstep(0, lerp(0.14, 0.5, n * n * n), inside) * in_front(lerp(0.1, 1.2, n), depth) * lerp(0.95, 0.8, n);
+        float shade = lerp(0.6, 1.1, turn * 0.5 + 0.5) * (1 - 0.22 * smoothstep(0.09, 0, abs(d.y)));
+        float3 c = (tint * lerp(0.7, 1.15, r.x) + 0.10 * r.y) * shade * light;
+        sum = float4(lerp(sum.rgb, c, a), a + sum.a * (1 - a));
+    }
+    return sum;
+}
+
+float3 ember_layers(float2 p, float depth)
+{
+    float3 sum = 0;
+    [unroll] for (int i = 0; i < 5; i++)
+    {
+        float n = i / 4.0;
+        float2 q = p * lerp(17, 4.6, n);
+        q.y += time * lerp(1.3, 0.95, n);
+        q.x += 0.55 * sin(time * 0.6 + i * 1.9 + q.y * 0.6) - time * 0.15 + i * 6.1;
+        float2 cell = floor(q);
+        float2 r = hash2(cell + i * 17.3);
+        float2 d = frac(q) - 0.5 - (r - 0.5) * 0.5 - 0.1 * float2(sin(time * 1.7 + r.x * 40), 0);
+        float far = length(d * float2(1, 0.6));
+        float size = lerp(0.022, 0.046, r.y * r.y);
+        float heat = size * size / (far * far + size * size * 0.3) * smoothstep(0.32, 0.04, far);
+        float alive = step(hash(cell + 5.2 + i), 0.08 + embers * 0.6);
+        float flicker = 0.35 + 0.9 * noise(float2(r.x * 90 + time * 4, i * 7.7));
+        sum += lerp(tint, float3(1, 0.86, 0.55), saturate(heat - 1) * 0.7) * heat * alive * flicker * in_front(lerp(0.15, 1.2, n), depth);
+    }
+    return sum * lerp(0.2, 1.15, p.y) * (0.8 + 1.4 * audio.x);
+}
+
 // xy: how far each droplet bends the picture. z: how clear the misted glass is.
 float3 glass_drops(float2 p)
 {
@@ -165,16 +285,17 @@ float4 ps_main(Pixel px) : SV_Target
 
     // Zoom in slightly so camera movement never shows the picture's edge.
     float travel = saturate(max(parallax, drift));
-    float zoom = 1 - 0.055 * travel - 0.012 * audio.x;
-    float2 view = float2(sin(time * 0.23), 0.6 * cos(time * 0.19)) * 0.013 * drift + mouse * float2(0.024, 0.017) * parallax;
+    float zoom = 1 - 0.085 * travel - 0.012 * audio.x;
+    float2 view = float2(sin(time * 0.23), 0.6 * cos(time * 0.19)) * 0.016 * drift + mouse * float2(0.034, 0.024) * parallax;
+    float2 cam = (view + (px.uv - 0.5) * 0.024 * sin(time * 0.13) * drift) * uv_scale; // and slowly in and out
 
     float3 drops = 0;
     [branch] if (glass > 0)
         drops = glass_drops(p);
 
     float2 uv = 0.5 + (px.uv - 0.5) * uv_scale * zoom - drops.xy * 0.035 * uv_scale;
-    float depth;
-    float2 at = find_surface(uv, view * uv_scale, depth);
+    float depth, hit;
+    float2 at = find_surface(uv, cam, depth, hit);
 
     float blur = glass > 0 ? (1 - drops.z) * (1.2 + 2.6 * glass) : 0;
     float3 c = picture.SampleLevel(smp, at, lod + blur);
@@ -185,7 +306,23 @@ float4 ps_main(Pixel px) : SV_Target
                + picture.SampleLevel(smp, at + o * float2(-0.9, -0.4), lod + blur) + picture.SampleLevel(smp, at + o * float2(0.4, -0.9), lod + blur)) / 5;
     }
     float3 ambient = picture.SampleLevel(smp, 0.5, 16);
+    [branch] if (wind > 0)
+        c = moving_sky(at, lod + blur, c);
+    [branch] if (has_behind > 0)
+    {
+        float gap = torn(at, cam, depth, hit);
+        [branch] if (gap > 0)
+        {
+            float back;
+            float2 there = find_behind(uv, cam, back);
+            c = lerp(c, behind_map.SampleLevel(smp, there, max(lod + blur - behind_step, 0.8)).rgb, gap);
+            depth = lerp(depth, back, gap);
+        }
+    }
     float far = 1 - depth;
+
+    [branch] if (glow > 0)
+        c += bloom(at) * glow * 1.9;
 
     [branch] if (cursor_light > 0)
     {
@@ -233,6 +370,13 @@ float4 ps_main(Pixel px) : SV_Target
     }
     [branch] if (snow > 0)
         c = lerp(c, (0.45 + 1.1 * luma(ambient)) * lerp(1, tint, 0.5), saturate(snow_layers(p + view * 3, depth)));
+    [branch] if (petals > 0)
+    {
+        float4 petal = petal_layers(p + view * 3, depth, 0.22 + 1.7 * luma(ambient));
+        c = c * (1 - petal.a) + petal.rgb;
+    }
+    [branch] if (embers > 0)
+        c += ember_layers(p + view * 3, depth) * 1.3 + tint * embers * 0.09 * smoothstep(0.45, 1.1, px.uv.y);
     [branch] if (motes > 0)
         c += mote_layers(p + view * 4, depth) * 0.55;
 

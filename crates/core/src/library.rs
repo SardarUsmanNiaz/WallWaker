@@ -27,6 +27,9 @@ pub struct Wallpaper {
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<String>,
+    /// The picture with near things painted out, shown where they move aside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<String>,
     #[serde(default)]
@@ -163,7 +166,7 @@ mod tests {
 
     fn sample(id: String, added: u64) -> Wallpaper {
         Wallpaper {
-            id, title: "T".into(), kind: Kind::Picture, source: "image.jpg".into(), depth: None,
+            id, title: "T".into(), kind: Kind::Picture, source: "image.jpg".into(), depth: None, behind: None,
             thumbnail: None, effects: Effects::default(), favorite: false, collections: vec![], added,
         }
     }
