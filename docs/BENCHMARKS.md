@@ -44,6 +44,30 @@ What this does not show:
 - The comparison used a build from earlier the same day. Video playback has changed since only
   in how it picks colours, and measures the same: 0.17% processor and 13.2% graphics card.
 
+## Against Lively Wallpaper 2.2.1
+
+[Lively](https://github.com/lively-community/lively) is free and open source too, and does things this app doesn't, such as web
+pages as wallpaper. This compares only video. Measured on 25 December 2026 with Wallwaker 0.3.0 and
+Lively 2.2.1 (64-bit, its own settings). Both played the same 1080p, 30 fps H.264 clip, one app at a time, and
+all of an app's programs are counted together.
+
+| Playing, 3 runs of 6 to 7 s each | Wallwaker | Lively |
+|---|---|---|
+| Memory as Task Manager shows it | **32 MB** (32 to 32) | 146 MB (145 to 147) |
+| Working set | **58 MB** (57 to 59) | 332 MB (324 to 346) |
+| Private memory | **165 MB** (164 to 166) | 334 MB (333 to 334) |
+| Graphics memory | **67 MB** | 222 MB |
+| Processor | 0.14% (0.06 to 0.20) | 0.38% (0.30 to 0.54) |
+| Graphics card | 14.2% (13.2 to 14.8) | 16.2% (13.7 to 19.3) |
+| Programs running | 1 | 3 |
+
+Behind a maximised window, Wallwaker used 0% of the processor, 0% of the graphics card and 2 MB in
+Task Manager in all three runs. Lively also rests there: 0.05% and 0% in the one run we did.
+
+- The processor and graphics card figures overlap between runs, so don't read much into them. Memory is the real difference.
+- Task Manager's figure leaves out memory that programs share. Working set counts it once for each
+  program, which makes Lively's three programs look bigger than they are.
+
 ## Each kind of wallpaper
 
 `bench\run.ps1`, release build, one run of 7 s each at 2560x1440.
@@ -69,5 +93,6 @@ version before it took 4.3 to 7.0% in the same minute.
 - **Graphics card:** the busiest engine type. For video that is the decoder. It rises when the
   card lowers its clock speed, so compare only runs made the same way.
 - **Working set:** memory in RAM now. Both apps hand it back to Windows while asleep.
+- **Memory as Task Manager shows it:** the private working set, memory in RAM now that no other program shares.
 - **Private memory:** everything the process has reserved, in RAM or not. This is harder to
   make look good, so it is the fairer memory figure.
